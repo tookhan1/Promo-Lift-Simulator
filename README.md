@@ -1,77 +1,24 @@
 # CPG Promo Lift & Margin Simulator
 
-An interactive, browser-based trade promotion simulator for modeling discount depth, unit lift, gross margin %, ROI, and price elasticity across retailers. It runs **100% locally in the browser** with built-in sample data—no paid APIs, database, or API keys required.
+An interactive trade promotion simulator for modeling discount depth, unit lift, gross margin %, ROI, and price elasticity across retailers. It runs entirely in your web browser with built-in sample data—no paid APIs, database, or API keys required.
 
-## Try the Live Demo First
+## Live Demo (Nothing to Install)
 
-If you just want to test the simulator without installing anything on your computer, open the live web link below:
+Open the simulator directly in your browser—no downloads, coding, or setup needed:
 
-- **Live Demo:** [https://ais-pre-lesc2nt4uk5xamkfkkj76h-802489142427.us-east1.run.app](https://ais-pre-lesc2nt4uk5xamkfkkj76h-802489142427.us-east1.run.app)
+**[Open CPG Promo Lift & Margin Simulator](https://cpg-promo-lift-margin-simulator.ai.studio)**
 
-*(To create this link from Google AI Studio, click **Publish** or **Share** and copy the URL into this line after pushing to GitHub.)*
+`https://cpg-promo-lift-margin-simulator.ai.studio`
 
----
-
-## How to Run This on Your Own Computer (Step-by-Step)
-
-You do **not** need to be a software engineer to run this locally. Follow these steps once.
-
-### 1. Install Node.js (one-time setup)
-Download and install the **LTS** version of Node.js from [nodejs.org](https://nodejs.org/). Node.js is what runs the local preview server on your computer.
-
-### 2. Get the Project Files from GitHub
-"Cloning" simply means copying this project folder from GitHub onto your computer. Pick whichever option feels easier:
-
-- **Option A — Download ZIP (easiest, no Git needed)**
-  1. On this GitHub page, click the green **`<> Code`** button near the top right.
-  2. Click **Download ZIP**.
-  3. Unzip (extract) the downloaded folder somewhere easy to find, like your Desktop or Documents.
-
-- **Option B — Clone with Git (command line)**
-  1. Open **Terminal** (Mac) or **Command Prompt / PowerShell** (Windows).
-  2. Paste this command (replace the URL with your actual GitHub repository link):
-     ```bash
-     git clone https://github.com/YOUR-USERNAME/YOUR-REPO-NAME.git
-     ```
-  3. This creates a new folder containing all the project files on your computer.
-
-### 3. Open the Folder in Your Terminal
-In **Terminal** (Mac) or **Command Prompt / PowerShell** (Windows), type `cd ` (with a space after it), then **drag and drop the project folder** right into the window and press **Enter**.
-
-*(Example: `cd Desktop/cpg-promo-simulator` — `cd` just means "change directory / open this folder".)*
-
-### 4. Install Packages (first time only)
-Run:
-```bash
-npm install
-```
-This downloads the React and styling libraries listed in `package.json`. It usually takes 20–60 seconds and only needs to be run once.
-
-### 5. Start the App
-Run:
-```bash
-npm run dev
-```
-You should see a message saying the server is running at **`http://localhost:3000`**.
-
-### 6. Open in Your Browser
-Go to **`http://localhost:3000`** in Chrome, Safari, Edge, or Firefox.
-
-> **Good to know:** Keep the Terminal window open while you're using the simulator. When you're done, press **`Ctrl + C`** inside that window to stop it.
-
-### Optional: Try the Node.js / Express Backend Route
-The simulator works completely offline without this, but if you want to explore the example backend API route (`GET /api/skus`):
-```bash
-npx tsx server.ts
-```
+From there, you can adjust the **Promo Discount %** and **Trade Spend ($)** sliders, test quick scenarios, inspect each SKU's **Price Elasticity** curve, upload your own CSV file, and export clean Excel-ready CSV reports.
 
 ---
 
-## Importing Your Own Client CSV
+## Importing Your Own Data (CSV Upload)
 
-Click **Import CSV** inside the app to upload a `.csv` file. You can download a ready-to-fill template right inside the upload dialog.
+Click **Import CSV** inside the app to upload a `.csv` file with your own SKUs. A downloadable template is built right into the upload window.
 
-Your file must include these **8 required column headers** (order does not matter; extra spaces and capitalization are cleaned automatically):
+Your file must include these **8 required column headers** (column order does not matter; extra spaces and capitalization are cleaned automatically):
 
 | Header | Required | Description | Example |
 | --- | --- | --- | --- |
@@ -85,14 +32,18 @@ Your file must include these **8 required column headers** (order does not matte
 | `lift_multiplier` | Yes | Price elasticity multiplier (`3.4` or `3.4x`) | `3.4` |
 | `planned_discount_pct` | Optional | Reference planned discount % (defaults to `15`) | `15` |
 
-### Automatic Data Cleaning Included
-- Strips Excel UTF-8 BOM headers, blank trailing rows, and extra whitespace.
-- Removes currency symbols (`$`), commas (`,`), `%`, and trailing `x` from numeric columns.
+### Automatic Data Cleaning
+- Strips Excel BOM characters, blank trailing rows, and extra spaces.
+- Removes `$`, commas (`,`), `%`, and trailing `x` from numeric columns.
 - Standardizes ALL-CAPS or all-lowercase category and retailer labels.
 - Deduplicates repeated `sku_id` rows (keeping the latest row).
-- Flags invalid rows with exact Excel row numbers and explanations before loading data into the simulator.
+- Flags invalid rows with exact Excel row numbers before loading them.
 
-## Price Elasticity Formula
+All uploaded files stay inside your browser tab—nothing is uploaded to an external server or database.
+
+---
+
+## Price Elasticity & Margin Formulas
 
 ```text
 Lift %       = (Promo Discount % / 100) × Elasticity Multiplier
@@ -100,6 +51,60 @@ Promo Units  = ROUND(Baseline Weekly Units × (1 + Lift %), 0)
 Promo Price  = Base Price × (1 - Promo Discount % / 100)
 Net ROI %    = (Incremental Gross Profit - Trade Spend) ÷ Trade Spend
 ```
+
+---
+
+## Optional: Run Your Own Copy on Your Computer
+
+**Most users can skip this entire section**—just use the live web link at the top!
+
+These steps are only for someone who wants to copy the source files onto their own laptop to edit or customize the code. *(You don't need Node.js to use the live website, because the website already runs it for you in the cloud; you only need it to run a copy locally on your own computer.)*
+
+### Step 1: Open Your Terminal
+- **Mac:** Press `Cmd + Space`, type **Terminal**, and press **Enter**.
+- **Windows:** Press the **Windows key**, type **PowerShell**, and press **Enter**.
+
+### Step 2: Check / Install Node.js (One-Time, Directly in Terminal)
+Type `node -v` and press **Enter**. If you see a version number (like `v22.x.x`), skip to Step 3. Otherwise, install it with one command:
+
+- **Windows (PowerShell):**
+  ```powershell
+  winget install OpenJS.NodeJS.LTS
+  ```
+- **Mac (Terminal with Homebrew):**
+  ```bash
+  brew install node
+  ```
+*(If a command isn't found, you can download the standard LTS installer from [nodejs.org](https://nodejs.org/). Close and reopen your terminal afterward.)*
+
+### Step 3: Copy This Project to Your Computer
+Replace the placeholder URL below with this GitHub page's URL (from the green **`<> Code`** button at the top of the repo), or click **Download ZIP** instead and unzip it.
+
+```bash
+git clone <YOUR-GITHUB-REPO-URL>
+```
+
+### Step 4: Enter the Folder, Install, and Start
+Run these three lines one at a time (replace `YOUR-REPO-NAME` with the folder name):
+
+```bash
+cd YOUR-REPO-NAME
+npm install
+npm run dev
+```
+
+*(Tip: After typing `cd `, you can also drag and drop the unzipped folder right into the terminal window and press Enter.)*
+
+Open **`http://localhost:3000`** in your browser. Keep the terminal window open while using the app, and press **`Ctrl + C`** whenever you want to stop it.
+
+### Optional Backend Example
+The simulator works completely offline with just `npm run dev`. To also test the example Express API route (`GET /api/skus`), run:
+
+```bash
+npx tsx server.ts
+```
+
+---
 
 ## Project Structure
 
