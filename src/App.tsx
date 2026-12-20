@@ -23,6 +23,7 @@ import {
   type SimulationPreset,
 } from './data/skus.ts';
 import {
+  buildExportCsvFilename,
   buildSimulationCsv,
   calculateSkuRow,
   downloadCsvFile,
@@ -144,8 +145,11 @@ export default function App() {
       discountPct: promoDiscountPct,
       tradeSpend,
     });
-    const retailerSlug = selectedRetailer.toLowerCase();
-    const filename = `cpg-promo-sim-${retailerSlug}-${promoDiscountPct}pct-${tradeSpend}spend.csv`;
+    const filename = buildExportCsvFilename(
+      selectedRetailerLabel,
+      promoDiscountPct,
+      tradeSpend
+    );
     downloadCsvFile(csv, filename);
     setJustExported(true);
   };
