@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+/*
+  Global Theme & Typography Tokens
+  Think of this like your corporate Excel/BI style sheet:
+  - Plus Jakarta Sans for headings, labels, and readable prose
+  - IBM Plex Mono with tabular-nums so financial columns line up vertically
+*/
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+/* Force crisp alignment for numeric tables, KPIs, and slider readouts */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom dark-slate range slider so controls look clean in every browser */
+input[type="range"].promo-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: #1e293b; /* slate-800 */
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].promo-slider:focus-visible {
+  box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px #38bdf8;
+}
+
+input[type="range"].promo-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #38bdf8; /* sky-400 */
+  border: 2px solid #0f172a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+}
+
+input[type="range"].promo-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  background: #7dd3fc; /* sky-300 */
+}
+
+input[type="range"].promo-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  border: 2px solid #0f172a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+}
+
+input[type="range"].promo-slider::-moz-range-thumb:hover {
+  transform: scale(1.12);
+  background: #7dd3fc;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,235 @@
+/**
+ * ============================================================================
+ * CALCULATION ENGINE: src/utils/promoMath.ts
+ * ============================================================================
+ * Excel / Python Analogy:
+ *   - These are pure functions — just like Excel formula columns or a Python
+ *     module of helper functions that transform a DataFrame without mutating it.
+ *   - Keeping business math separate from React UI components makes formulas
+ *     easy to audit, test, and reuse on a Node.js backend later.
+ */
+
+import { type Retailer, type SKU } from '../data/skus.ts';
+
+/** Calculated row-level outputs for a single SKU (like formula columns in Excel) */
+export interface SkuSimulationRow extends SKU {
+  appliedDiscountPct: number;
+  promoPrice: number;
+  liftPct: number; // e.g., 0.54 means +54% unit lift
+  promoUnits: number;
+  incrementalUnits: number;
+  baselineRevenue: number;
+  promoRevenue: number;
+  revenueLift: number;
+  baselineGrossProfit: number;
+  promoGrossProfitBeforeSpend: number;
+  baseMarginPct: number; // 0..100
+  promoMarginPctBeforeSpend: number; // 0..100
+}
+
+/** Portfolio-level KPI totals (like Excel SUM / KPI summary cells) */
+export interface PortfolioSummary {
+  skuCount: number;
+  baselineUnits: number;
+  promoUnits: number;
+  incrementalUnits: number;
+  unitLiftPct: number;
+  baselineRevenue: number;
+  promoRevenue: number;
+  revenueDelta: number;
+  baselineGrossProfit: number;
+  promoGrossProfitBeforeSpend: number;
+  tradeSpend: number;
+  promoGrossProfitAfterSpend: number;
+  incrementalGrossProfitBeforeSpend: number;
+  netIncrementalProfit: number;
+  baselineMarginPct: number;
+  promoMarginPct: number; // Net of trade spend
+  /** null when tradeSpend === 0 (avoids Excel #DIV/0! error) */
+  roiPct: number | null;
+}
+
+/** Aggregated revenue by retailer (like Excel PIVOT TABLE or pandas groupby) */
+export interface RetailerComparison {
+  retailer: Retailer;
+  skuCount: number;
+  baselineRevenue: number;
+  promoRevenue: number;
+  revenueLift: number;
+  incrementalUnits: number;
+}
+
+/**
+ * Row-level formula: calculates promo price, lift, units, revenue, and margin
+ * for one SKU given the active Promo Discount % slider value.
+ */
+export function calculateSkuRow(sku: SKU, appliedDiscountPct: number): SkuSimulationRow {
+  const discountRatio = appliedDiscountPct / 100;
+
+  // Excel: = BasePrice * (1 - DiscountPct)
+  const promoPrice = sku.basePrice * (1 - discountRatio);
+
+  // Excel: = DiscountPct * LiftMultiplier (0% discount always yields 0% lift)
+  const liftPct = discountRatio * sku.liftMultiplier;
+
+  // Excel: = ROUND(BaselineUnits * (1 + LiftPct), 0)
+  const promoUnits = Math.round(sku.baselineWeeklyUnits * (1 + liftPct));
+  const incrementalUnits = promoUnits - sku.baselineWeeklyUnits;
+
+  // Revenue formulas
+  const baselineRevenue = sku.baselineWeeklyUnits * sku.basePrice;
+  const promoRevenue = promoUnits * promoPrice;
+  const revenueLift = promoRevenue - baselineRevenue;
+
+  // Gross profit formulas (before fixed trade spend like endcap/display fees)
+  const baselineGrossProfit = sku.baselineWeeklyUnits * (sku.basePrice - sku.unitCost);
+  const promoGrossProfitBeforeSpend = promoUnits * (promoPrice - sku.unitCost);
+
+  // Gross margin % (safe division guards against 0 revenue)
+  const baseMarginPct =
+    baselineRevenue > 0 ? (baselineGrossProfit / baselineRevenue) * 100 : 0;
+  const promoMarginPctBeforeSpend =
+    promoRevenue > 0 ? (promoGrossProfitBeforeSpend / promoRevenue) * 100 : 0;
+
+  return {
+    ...sku,
+    appliedDiscountPct,
+    promoPrice,
+    liftPct,
+    promoUnits,
+    incrementalUnits,
+    baselineRevenue,
+    promoRevenue,
+    revenueLift,
+    baselineGrossProfit,
+    promoGrossProfitBeforeSpend,
+    baseMarginPct,
+    promoMarginPctBeforeSpend,
+  };
+}
+
+/**
+ * Calculates KPI summary cards across the currently filtered set of SKUs.
+ * Excel equivalent: SUM() across rows + applying fixed Trade Spend cell.
+ */
+export function summarizePortfolio(
+  rows: SkuSimulationRow[],
+  tradeSpend: number
+): PortfolioSummary {
+  const baselineUnits = rows.reduce((sum, r) => sum + r.baselineWeeklyUnits, 0);
+  const promoUnits = rows.reduce((sum, r) => sum + r.promoUnits, 0);
+  const incrementalUnits = promoUnits - baselineUnits;
+  const unitLiftPct = baselineUnits > 0 ? (incrementalUnits / baselineUnits) * 100 : 0;
+
+  const baselineRevenue = rows.reduce((sum, r) => sum + r.baselineRevenue, 0);
+  const promoRevenue = rows.reduce((sum, r) => sum + r.promoRevenue, 0);
+  const revenueDelta = promoRevenue - baselineRevenue;
+
+  const baselineGrossProfit = rows.reduce((sum, r) => sum + r.baselineGrossProfit, 0);
+  const promoGrossProfitBeforeSpend = rows.reduce(
+    (sum, r) => sum + r.promoGrossProfitBeforeSpend,
+    0
+  );
+
+  // Subtract fixed trade spend (slotting, feature ad, display fees)
+  const promoGrossProfitAfterSpend = promoGrossProfitBeforeSpend - tradeSpend;
+  const incrementalGrossProfitBeforeSpend =
+    promoGrossProfitBeforeSpend - baselineGrossProfit;
+  const netIncrementalProfit = incrementalGrossProfitBeforeSpend - tradeSpend;
+
+  const baselineMarginPct =
+    baselineRevenue > 0 ? (baselineGrossProfit / baselineRevenue) * 100 : 0;
+  const promoMarginPct =
+    promoRevenue > 0 ? (promoGrossProfitAfterSpend / promoRevenue) * 100 : 0;
+
+  // Guard against division by zero when Trade Spend = $0
+  const roiPct = tradeSpend > 0 ? (netIncrementalProfit / tradeSpend) * 100 : null;
+
+  return {
+    skuCount: rows.length,
+    baselineUnits,
+    promoUnits,
+    incrementalUnits,
+    unitLiftPct,
+    baselineRevenue,
+    promoRevenue,
+    revenueDelta,
+    baselineGrossProfit,
+    promoGrossProfitBeforeSpend,
+    tradeSpend,
+    promoGrossProfitAfterSpend,
+    incrementalGrossProfitBeforeSpend,
+    netIncrementalProfit,
+    baselineMarginPct,
+    promoMarginPct,
+    roiPct,
+  };
+}
+
+/**
+ * Python / pandas analogy:
+ *   df.groupby("retailer")[["baselineRevenue", "promoRevenue"]].sum()
+ */
+export function groupByRetailer(
+  rows: SkuSimulationRow[],
+  orderedRetailers: readonly Retailer[]
+): RetailerComparison[] {
+  return orderedRetailers.map((retailer) => {
+    const subset = rows.filter((row) => row.retailer === retailer);
+    const baselineRevenue = subset.reduce((sum, r) => sum + r.baselineRevenue, 0);
+    const promoRevenue = subset.reduce((sum, r) => sum + r.promoRevenue, 0);
+    const incrementalUnits = subset.reduce((sum, r) => sum + r.incrementalUnits, 0);
+
+    return {
+      retailer,
+      skuCount: subset.length,
+      baselineRevenue,
+      promoRevenue,
+      revenueLift: promoRevenue - baselineRevenue,
+      incrementalUnits,
+    };
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Formatting Helpers (equivalent to Excel Number Formats like "$#,##0")
+ * --------------------------------------------------------------------------- */
+
+export function formatCurrency(value: number, showDecimals = false): string {
+  const formatter = new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: showDecimals ? 2 : 0,
+    maximumFractionDigits: showDecimals ? 2 : 0,
+  });
+  return formatter.format(value);
+}
+
+export function formatSignedCurrency(value: number): string {
+  const formatted = formatCurrency(Math.abs(value));
+  if (value > 0) return `+${formatted}`;
+  if (value < 0) return `-${formatted}`;
+  return formatted;
+}
+
+export function formatInteger(value: number): string {
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(
+    Math.round(value)
+  );
+}
+
+export function formatSignedInteger(value: number): string {
+  const absFormatted = formatInteger(Math.abs(value));
+  if (value > 0) return `+${absFormatted}`;
+  if (value < 0) return `-${absFormatted}`;
+  return absFormatted;
+}
+
+export function formatPercent(value: number, decimals = 1): string {
+  return `${value.toFixed(decimals)}%`;
+}
+
+export function formatSignedPercent(value: number, decimals = 1): string {
+  const sign = value > 0 ? '+' : '';
+  return `${sign}${value.toFixed(decimals)}%`;
+}
