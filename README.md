@@ -263,11 +263,19 @@ Net ROI %    = (Incremental Gross Profit - Trade Spend) ÷ Trade Spend
 
 
 
-3 # CPG Promo Lift & Margin Simulator
+# CPG Promo Lift & Margin Simulator
 
 An interactive trade promotion optimization (TPO) web app for modeling discount depth, unit lift, gross margin %, ROI, and price elasticity across retail accounts. Built for CPG revenue growth management (RGM), pricing, and BI workflows—running **100% client-side in the browser** with zero paid APIs, database setup, or API keys required.
 
-**[Live Demo → cpg-promo-lift-margin-simulator.ai.studio](https://cpg-promo-lift-margin-simulator.ai.studio)**
+## Live Demo (Nothing to Install)
+
+Open the simulator directly in your browser—no downloads, coding, or setup needed:
+
+**[Open CPG Promo Lift & Margin Simulator](https://cpg-promo-lift-margin-simulator.ai.studio)**
+
+`https://cpg-promo-lift-margin-simulator.ai.studio`
+
+From there, you can adjust the **Promo Discount %** and **Trade Spend ($)** sliders, test quick scenarios, inspect each SKU's **Price Elasticity** curve, upload your own CSV file, and export clean Excel-ready CSV reports.
 
 <img width="1240" height="902" alt="image" src="https://github.com/user-attachments/assets/c60d2bac-2b28-4aca-a961-2d90dff2dc24" />
 
