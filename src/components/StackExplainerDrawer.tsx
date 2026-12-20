@@ -31,7 +31,15 @@ const ARCHITECTURE_LAYERS = [
     role: 'Formula / Calculation Engine',
     analogy: 'Like Excel formula columns or a pure Python helper module.',
     detail:
-      'Contains pure functions (`calculateSkuRow`, `summarizePortfolio`, `groupByRetailer`) with zero UI code. Easy to read, audit, or copy into a Python notebook or Node.js API.',
+      'Contains pure functions (`calculateSkuRow`, `summarizePortfolio`, `groupByRetailer`, and `buildSimulationCsv`) with zero UI code. Easy to audit or reuse in Python/Node.',
+  },
+  {
+    icon: Database,
+    file: 'src/utils/csvIngest.ts',
+    role: 'CSV Upload & Auto-Cleaner',
+    analogy: 'Like Power Query or a pandas data-cleaning script.',
+    detail:
+      'Enforces the required CSV column headers, strips `$`, commas, `%`, and blank rows, deduplicates SKU IDs, and flags bad rows before loading into the simulator.',
   },
   {
     icon: Layers,

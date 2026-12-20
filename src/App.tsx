@@ -11,17 +11,21 @@
  *     Zero external API calls, zero paid services, zero API keys needed.
  */
 
-import { useMemo, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Download, RotateCcw, Upload } from 'lucide-react';
 import {
   DEFAULT_DISCOUNT_PCT,
   DEFAULT_TRADE_SPEND,
-  RETAILERS,
   SAMPLE_SKUS,
+  SIMULATION_PRESETS,
   type Retailer,
+  type SKU,
+  type SimulationPreset,
 } from './data/skus.ts';
 import {
+  buildSimulationCsv,
   calculateSkuRow,
+  downloadCsvFile,
   formatCurrency,
   formatPercent,
   formatSignedCurrency,
@@ -30,6 +34,8 @@ import {
   groupByRetailer,
   summarizePortfolio,
 } from './utils/promoMath.ts';
+import { DataImportModal } from './components/DataImportModal.tsx';
+import { MarginSensitivityChart } from './components/MarginSensitivityChart.tsx';
 import { RetailerRevenueChart } from './components/RetailerRevenueChart.tsx';
 import { SkuTable } from './components/SkuTable.tsx';
 import { StackExplainerDrawer } from './components/StackExplainerDrawer.tsx';
@@ -38,19 +44,38 @@ export default function App() {
   /* -------------------------------------------------------------------------
    * 1. INPUT STATE (like editable blue cells in an Excel model)
    * ------------------------------------------------------------------------- */
+  // Active dataset: starts with synthetic SAMPLE_SKUS, replaced on CSV upload
+  const [activeSkus, setActiveSkus] = useState<SKU[]>(SAMPLE_SKUS);
+  const [customDataSource, setCustomDataSource] = useState<string | null>(null);
+  const [showImportModal, setShowImportModal] = useState<boolean>(false);
+
   const [promoDiscountPct, setPromoDiscountPct] = useState<number>(DEFAULT_DISCOUNT_PCT);
   const [tradeSpend, setTradeSpend] = useState<number>(DEFAULT_TRADE_SPEND);
   const [selectedRetailer, setSelectedRetailer] = useState<'All' | Retailer>('All');
+  const [selectedSkuId, setSelectedSkuId] = useState<string>(SAMPLE_SKUS[0].id);
   const [showExplainer, setShowExplainer] = useState<boolean>(false);
+  const [justExported, setJustExported] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!justExported) return;
+    const timer = window.setTimeout(() => setJustExported(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [justExported]);
 
   /* -------------------------------------------------------------------------
    * 2. CALCULATED MODEL (like Excel formula columns + PivotTable summaries)
    *    `useMemo` prevents redundant recalculations if an unrelated toggle
    *    (like `showExplainer`) opens or closes.
    * ------------------------------------------------------------------------- */
+  // Derive unique retailers from whichever dataset is loaded (works for custom CSVs too)
+  const activeRetailers = useMemo(
+    () => Array.from(new Set(activeSkus.map((sku) => sku.retailer))),
+    [activeSkus]
+  );
+
   const allSimulatedRows = useMemo(
-    () => SAMPLE_SKUS.map((sku) => calculateSkuRow(sku, promoDiscountPct)),
-    [promoDiscountPct]
+    () => activeSkus.map((sku) => calculateSkuRow(sku, promoDiscountPct)),
+    [activeSkus, promoDiscountPct]
   );
 
   // Filtered rows feed the KPI cards, profit bridge, and SKU table
@@ -62,10 +87,10 @@ export default function App() {
     [allSimulatedRows, selectedRetailer]
   );
 
-  // Always show all 3 retailers in the bar chart so clicking can cross-filter
+  // Always show all active retailers in the bar chart so clicking can cross-filter
   const retailerChartData = useMemo(
-    () => groupByRetailer(allSimulatedRows, RETAILERS),
-    [allSimulatedRows]
+    () => groupByRetailer(allSimulatedRows, activeRetailers),
+    [allSimulatedRows, activeRetailers]
   );
 
   const summary = useMemo(
@@ -86,6 +111,43 @@ export default function App() {
     setPromoDiscountPct(DEFAULT_DISCOUNT_PCT);
     setTradeSpend(DEFAULT_TRADE_SPEND);
     setSelectedRetailer('All');
+  };
+
+  // Applies both slider input values at once from a saved scenario preset
+  const handleApplyPreset = (preset: SimulationPreset) => {
+    setPromoDiscountPct(preset.discountPct);
+    setTradeSpend(preset.tradeSpend);
+  };
+
+  // Loads a validated & auto-cleaned client CSV dataset into the simulator
+  const handleImportSkus = (newSkus: SKU[], sourceFileName: string) => {
+    setActiveSkus(newSkus);
+    setCustomDataSource(sourceFileName);
+    setSelectedRetailer('All');
+    setSelectedSkuId(newSkus[0].id);
+  };
+
+  // Restores the 6 built-in synthetic sample SKUs
+  const handleRestoreSampleData = () => {
+    setActiveSkus(SAMPLE_SKUS);
+    setCustomDataSource(null);
+    setSelectedRetailer('All');
+    setSelectedSkuId(SAMPLE_SKUS[0].id);
+  };
+
+  // Generates and downloads a clean Excel-ready CSV of the active summary + SKU table
+  const handleExportCsv = () => {
+    const csv = buildSimulationCsv({
+      rows: filteredRows,
+      summary,
+      retailerLabel: selectedRetailerLabel,
+      discountPct: promoDiscountPct,
+      tradeSpend,
+    });
+    const retailerSlug = selectedRetailer.toLowerCase();
+    const filename = `cpg-promo-sim-${retailerSlug}-${promoDiscountPct}pct-${tradeSpend}spend.csv`;
+    downloadCsvFile(csv, filename);
+    setJustExported(true);
   };
 
   /* -------------------------------------------------------------------------
@@ -120,6 +182,12 @@ export default function App() {
               className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
             >
               Retailer Chart
+            </a>
+            <a
+              href="#elasticity-chart"
+              className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              Price Elasticity
             </a>
             <a
               href="#sku-table"
@@ -170,25 +238,73 @@ export default function App() {
               CPG Promo Lift &amp; Margin Simulator
             </h1>
             <p className="text-sm text-slate-400 mt-1.5 max-w-2xl">
-              Model weekly trade promotion depth and fixed spend across 6 synthetic SKUs at
-              Walmart, Target, and Kroger. Adjust either slider to recalculate lift, margin,
-              and ROI instantly.
+              {customDataSource ? (
+                <>
+                  Viewing uploaded file{' '}
+                  <span className="font-mono text-sky-300">{customDataSource}</span>
+                  <span className="mx-1.5 text-slate-600">·</span>
+                  <span>{activeSkus.length} SKUs</span>
+                  <span className="mx-1.5 text-slate-600">·</span>
+                  <button
+                    type="button"
+                    onClick={handleRestoreSampleData}
+                    className="text-slate-300 hover:text-white underline cursor-pointer"
+                  >
+                    Restore sample data
+                  </button>
+                </>
+              ) : (
+                <>
+                  Model weekly trade promotion depth and fixed spend across{' '}
+                  {activeSkus.length} synthetic SKUs at Walmart, Target, and Kroger.
+                  Adjust sliders or import your own CSV file to simulate custom data.
+                </>
+              )}
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleReset}
-            disabled={isDefaultState}
-            className={`inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto ${
-              isDefaultState
-                ? 'border-slate-800/80 text-slate-600 cursor-not-allowed'
-                : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white cursor-pointer'
-            }`}
-          >
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Reset defaults</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Import CSV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border border-sky-400/50 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 hover:text-sky-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+            >
+              {justExported ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                  <span>CSV downloaded</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Export CSV</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={isDefaultState}
+              className={`inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                isDefaultState
+                  ? 'border-slate-800/80 text-slate-600 cursor-not-allowed'
+                  : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white cursor-pointer'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Reset defaults</span>
+            </button>
+          </div>
         </div>
 
         {/* Simulation Controls Panel (Inputs: 2 Sliders + Retailer Slicer) */}
@@ -262,33 +378,89 @@ export default function App() {
               <span className="block text-sm font-medium text-slate-200">
                 Retailer Filter
               </span>
-              <div
-                className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800"
-                role="group"
-                aria-label="Filter by retailer"
-              >
-                {(['All', ...RETAILERS] as const).map((option) => {
-                  const isActive = selectedRetailer === option;
-                  return (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() => setSelectedRetailer(option)}
-                      aria-pressed={isActive}
-                      className={`py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                        isActive
-                          ? 'bg-slate-800 text-white'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {option === 'All' ? 'All' : option}
-                    </button>
-                  );
-                })}
-              </div>
+              {activeRetailers.length <= 4 ? (
+                <div
+                  className="grid gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800"
+                  style={{
+                    gridTemplateColumns: `repeat(${activeRetailers.length + 1}, minmax(0, 1fr))`,
+                  }}
+                  role="group"
+                  aria-label="Filter by retailer"
+                >
+                  {(['All', ...activeRetailers] as const).map((option) => {
+                    const isActive = selectedRetailer === option;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => setSelectedRetailer(option)}
+                        aria-pressed={isActive}
+                        className={`py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer truncate ${
+                          isActive
+                            ? 'bg-slate-800 text-white'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {option === 'All' ? 'All' : option}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <select
+                  value={selectedRetailer}
+                  onChange={(e) => setSelectedRetailer(e.target.value)}
+                  aria-label="Filter by retailer"
+                  className="w-full h-10 px-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-100 focus:outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400 cursor-pointer"
+                >
+                  <option value="All">All Retailers ({activeRetailers.length})</option>
+                  {activeRetailers.map((retailer) => (
+                    <option key={retailer} value={retailer}>
+                      {retailer}
+                    </option>
+                  ))}
+                </select>
+              )}
               <p className="text-[11px] text-slate-500">
                 Trade spend applies directly to the active view ({summary.skuCount} SKUs).
               </p>
+            </div>
+          </div>
+
+          {/* Quick-Action Scenario Presets Row */}
+          <div className="mt-5 pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
+              Quick scenarios
+            </span>
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Simulation presets"
+            >
+              {SIMULATION_PRESETS.map((preset) => {
+                const isActive =
+                  promoDiscountPct === preset.discountPct &&
+                  tradeSpend === preset.tradeSpend;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleApplyPreset(preset)}
+                    title={preset.summary}
+                    aria-pressed={isActive}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                      isActive
+                        ? 'border-sky-400/60 bg-sky-500/15 text-sky-200'
+                        : 'border-slate-700/80 bg-slate-950/60 text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <span>{preset.label}</span>
+                    <span className="ml-1.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                      {preset.discountPct}% · {formatCurrency(preset.tradeSpend)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -477,11 +649,21 @@ export default function App() {
           </div>
         </section>
 
-        {/* Detailed 6-SKU Breakdown Table */}
+        {/* Price Elasticity & Margin Curve for the selected SKU */}
+        <MarginSensitivityChart
+          skus={activeSkus}
+          selectedSkuId={selectedSkuId}
+          onSelectSkuId={setSelectedSkuId}
+          activeDiscountPct={promoDiscountPct}
+        />
+
+        {/* Detailed SKU Breakdown Table (click a row to inspect in chart above) */}
         <SkuTable
           rows={filteredRows}
           activeDiscountPct={promoDiscountPct}
           selectedRetailerLabel={selectedRetailerLabel}
+          selectedSkuId={selectedSkuId}
+          onSelectSkuId={setSelectedSkuId}
         />
       </main>
 
@@ -489,8 +671,9 @@ export default function App() {
       <footer className="border-t border-slate-800/80 mt-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            100% synthetic sample dataset for Walmart, Target, and Kroger. Runs locally in
-            your browser.
+            {customDataSource
+              ? `Custom CSV loaded locally (${customDataSource}). No data leaves your browser.`
+              : '100% synthetic sample dataset for Walmart, Target, and Kroger. Runs locally in your browser.'}
           </span>
           <button
             type="button"
@@ -501,6 +684,15 @@ export default function App() {
           </button>
         </div>
       </footer>
+
+      {/* Client CSV Import & Auto-Cleaning Modal */}
+      <DataImportModal
+        isOpen={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        onImportSkus={handleImportSkus}
+        isUsingCustomData={Boolean(customDataSource)}
+        onRestoreSampleData={handleRestoreSampleData}
+      />
 
       {/* Slide-over Educational Drawer */}
       <StackExplainerDrawer

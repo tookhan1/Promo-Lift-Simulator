@@ -233,3 +233,228 @@ export function formatSignedPercent(value: number, decimals = 1): string {
   const sign = value > 0 ? '+' : '';
   return `${sign}${value.toFixed(decimals)}%`;
 }
+
+/* ---------------------------------------------------------------------------
+ * CSV Export Helpers (equivalent to pandas `df.to_csv()` for Excel)
+ * --------------------------------------------------------------------------- */
+
+/**
+ * Escapes a cell for RFC 4180 CSV format so commas, quotes, or newlines
+ * inside text fields (like SKU names) never shift columns in Excel.
+ */
+function escapeCsvValue(value: string | number): string {
+  const text = String(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+function toCsvLine(cells: Array<string | number>): string {
+  return cells.map(escapeCsvValue).join(',');
+}
+
+export interface CsvExportOptions {
+  rows: SkuSimulationRow[];
+  summary: PortfolioSummary;
+  retailerLabel: string;
+  discountPct: number;
+  tradeSpend: number;
+}
+
+/**
+ * Builds an Excel-friendly CSV string containing:
+ *   1. Active simulation inputs and KPI summary (top block)
+ *   2. Filtered SKU table with raw numeric values so Excel formulas work immediately
+ *   3. A Totals / Weighted Avg footer row matching the on-screen table
+ */
+export function buildSimulationCsv({
+  rows,
+  summary,
+  retailerLabel,
+  discountPct,
+  tradeSpend,
+}: CsvExportOptions): string {
+  const exportedAt = new Date().toISOString().slice(0, 10);
+
+  const lines: string[] = [
+    // --- Block 1: Simulation Summary ---
+    toCsvLine(['CPG Promo Lift & Margin Simulator Export']),
+    toCsvLine(['Metric', 'Value', 'Unit / Notes']),
+    toCsvLine(['Export Date', exportedAt, 'YYYY-MM-DD']),
+    toCsvLine(['Retailer Filter', retailerLabel, `${summary.skuCount} SKUs included`]),
+    toCsvLine(['Promo Discount %', discountPct, '%']),
+    toCsvLine(['Fixed Trade Spend', tradeSpend.toFixed(2), 'USD']),
+    toCsvLine(['Baseline Weekly Units', summary.baselineUnits, 'units']),
+    toCsvLine(['Promo Weekly Units', summary.promoUnits, 'units']),
+    toCsvLine(['Incremental Units', summary.incrementalUnits, 'units']),
+    toCsvLine(['Unit Lift %', summary.unitLiftPct.toFixed(2), '%']),
+    toCsvLine(['Baseline Gross Revenue', summary.baselineRevenue.toFixed(2), 'USD']),
+    toCsvLine(['Promo Gross Revenue', summary.promoRevenue.toFixed(2), 'USD']),
+    toCsvLine(['Revenue Delta', summary.revenueDelta.toFixed(2), 'USD']),
+    toCsvLine(['Baseline Gross Profit', summary.baselineGrossProfit.toFixed(2), 'USD']),
+    toCsvLine([
+      'Incremental Gross Profit (Before Spend)',
+      summary.incrementalGrossProfitBeforeSpend.toFixed(2),
+      'USD',
+    ]),
+    toCsvLine([
+      'Promo Gross Profit (After Spend)',
+      summary.promoGrossProfitAfterSpend.toFixed(2),
+      'USD',
+    ]),
+    toCsvLine(['Net Incremental Profit', summary.netIncrementalProfit.toFixed(2), 'USD']),
+    toCsvLine(['Baseline Margin %', summary.baselineMarginPct.toFixed(2), '%']),
+    toCsvLine(['Promo Margin % (Net of Spend)', summary.promoMarginPct.toFixed(2), '%']),
+    toCsvLine([
+      'Promo ROI %',
+      summary.roiPct === null ? 'N/A' : summary.roiPct.toFixed(2),
+      summary.roiPct === null ? 'No trade spend entered' : '%',
+    ]),
+    '', // Blank row separates summary block from the SKU table
+
+    // --- Block 2: SKU Breakdown Table ---
+    toCsvLine([
+      'SKU ID',
+      'SKU Name',
+      'Category',
+      'Retailer',
+      'Base Price (USD)',
+      'Applied Discount %',
+      'Planned Discount %',
+      'Promo Price (USD)',
+      'Unit Cost (USD)',
+      'Lift Multiplier',
+      'Unit Lift %',
+      'Baseline Weekly Units',
+      'Promo Units',
+      'Incremental Units',
+      'Baseline Revenue (USD)',
+      'Promo Revenue (USD)',
+      'Revenue Lift (USD)',
+      'Baseline Gross Profit (USD)',
+      'Promo Gross Profit Before Spend (USD)',
+      'Base Margin %',
+      'Promo Margin % Before Spend',
+    ]),
+  ];
+
+  // Row-by-row numeric values (no "$" symbols so Excel treats them as numbers)
+  for (const row of rows) {
+    lines.push(
+      toCsvLine([
+        row.id,
+        row.name,
+        row.category,
+        row.retailer,
+        row.basePrice.toFixed(2),
+        row.appliedDiscountPct,
+        row.promoDiscountPct,
+        row.promoPrice.toFixed(2),
+        row.unitCost.toFixed(2),
+        row.liftMultiplier.toFixed(2),
+        (row.liftPct * 100).toFixed(2),
+        row.baselineWeeklyUnits,
+        row.promoUnits,
+        row.incrementalUnits,
+        row.baselineRevenue.toFixed(2),
+        row.promoRevenue.toFixed(2),
+        row.revenueLift.toFixed(2),
+        row.baselineGrossProfit.toFixed(2),
+        row.promoGrossProfitBeforeSpend.toFixed(2),
+        row.baseMarginPct.toFixed(2),
+        row.promoMarginPctBeforeSpend.toFixed(2),
+      ])
+    );
+  }
+
+  // Footer totals row (matches SkuTable totals before portfolio trade spend)
+  const promoMarginBeforeSpendPct =
+    summary.promoRevenue > 0
+      ? (summary.promoGrossProfitBeforeSpend / summary.promoRevenue) * 100
+      : 0;
+
+  lines.push(
+    toCsvLine([
+      'TOTAL',
+      'Total / Weighted Avg',
+      '',
+      retailerLabel,
+      '',
+      discountPct,
+      '',
+      '',
+      '',
+      '',
+      summary.unitLiftPct.toFixed(2),
+      summary.baselineUnits,
+      summary.promoUnits,
+      summary.incrementalUnits,
+      summary.baselineRevenue.toFixed(2),
+      summary.promoRevenue.toFixed(2),
+      summary.revenueDelta.toFixed(2),
+      summary.baselineGrossProfit.toFixed(2),
+      summary.promoGrossProfitBeforeSpend.toFixed(2),
+      summary.baselineMarginPct.toFixed(2),
+      promoMarginBeforeSpendPct.toFixed(2),
+    ])
+  );
+
+  // Prefix UTF-8 BOM + CRLF line endings for reliable Excel opening on Windows/Mac
+  return `\uFEFF${lines.join('\r\n')}`;
+}
+
+/**
+ * Triggers a client-side file download with zero backend calls.
+ * Equivalent to writing a temp file locally from the browser.
+ */
+export function downloadCsvFile(csvContent: string, filename: string): void {
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/* ---------------------------------------------------------------------------
+ * Sensitivity Curve Helper (Excel "What-If Analysis → 1-Variable Data Table")
+ * --------------------------------------------------------------------------- */
+
+export interface SensitivityPoint {
+  discountPct: number;
+  promoPrice: number;
+  promoUnits: number;
+  promoRevenue: number;
+  grossProfit: number;
+  marginPct: number;
+}
+
+/**
+ * Evaluates a single SKU across discount depths from 0% to 40% in `stepPct`
+ * increments using the exact same `calculateSkuRow` formula as the main table.
+ */
+export function buildSkuSensitivityCurve(
+  sku: SKU,
+  stepPct = 2,
+  maxPct = 40
+): SensitivityPoint[] {
+  const points: SensitivityPoint[] = [];
+  for (let d = 0; d <= maxPct; d += stepPct) {
+    const row = calculateSkuRow(sku, d);
+    points.push({
+      discountPct: d,
+      promoPrice: row.promoPrice,
+      promoUnits: row.promoUnits,
+      promoRevenue: row.promoRevenue,
+      grossProfit: row.promoGrossProfitBeforeSpend,
+      marginPct: row.promoMarginPctBeforeSpend,
+    });
+  }
+  return points;
+}
+
+

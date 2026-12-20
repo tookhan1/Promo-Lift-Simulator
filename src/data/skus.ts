@@ -11,7 +11,11 @@
  *     these rows from Snowflake, BigQuery, or Postgres instead of hardcoding them.
  */
 
-export type Retailer = 'Walmart' | 'Target' | 'Kroger';
+/**
+ * Retailer name is a string so clients can upload CSVs with any retail account
+ * (e.g., Costco, Whole Foods, HEB). `RETAILERS` lists the default sample accounts.
+ */
+export type Retailer = string;
 
 export const RETAILERS: readonly Retailer[] = ['Walmart', 'Target', 'Kroger'];
 
@@ -118,3 +122,47 @@ export const SAMPLE_SKUS: SKU[] = [
 /** Default slider positions when the simulator opens or resets */
 export const DEFAULT_DISCOUNT_PCT = 15;
 export const DEFAULT_TRADE_SPEND = 3000;
+
+/**
+ * Quick-action scenario presets (like saved Excel "Scenario Manager" views).
+ * Clicking a preset instantly sets both slider input cells at once.
+ */
+export interface SimulationPreset {
+  id: string;
+  label: string;
+  discountPct: number;
+  tradeSpend: number;
+  summary: string;
+}
+
+export const SIMULATION_PRESETS: SimulationPreset[] = [
+  {
+    id: 'edlp',
+    label: 'EDLP Baseline',
+    discountPct: 0,
+    tradeSpend: 0,
+    summary: 'Everyday shelf price with zero promo spend',
+  },
+  {
+    id: 'balanced',
+    label: 'Balanced Promo',
+    discountPct: 15,
+    tradeSpend: 3000,
+    summary: 'Typical weekly feature promotion',
+  },
+  {
+    id: 'aggressive-q4',
+    label: 'Aggressive Q4',
+    discountPct: 25,
+    tradeSpend: 6500,
+    summary: 'High-depth holiday volume & display push',
+  },
+  {
+    id: 'clearance',
+    label: 'Deep Discount Clearance',
+    discountPct: 35,
+    tradeSpend: 1500,
+    summary: 'Steep price cut to clear excess inventory',
+  },
+];
+
