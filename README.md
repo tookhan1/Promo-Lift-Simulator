@@ -4,6 +4,8 @@ An interactive trade promotion optimization (TPO) web app for modeling discount 
 
 **[Live Demo → cpg-promo-lift-margin-simulator.ai.studio](https://cpg-promo-lift-margin-simulator.ai.studio)**
 
+<img width="1240" height="902" alt="image" src="https://github.com/user-attachments/assets/c60d2bac-2b28-4aca-a961-2d90dff2dc24" />
+
 ---
 
 ## Why I Built This
