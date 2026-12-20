@@ -13,7 +13,7 @@ Open the simulator directly in your browser—no downloads, coding, or setup nee
 
 From there, you can adjust the **Promo Discount %** and **Trade Spend ($)** sliders, test quick scenarios, inspect each SKU's **Price Elasticity** curve, upload your own CSV file, and export clean Excel-ready CSV reports.
 
-[![CPG Promo Simulator Preview](<img width="1239" height="911" alt="image" src="https://github.com/user-attachments/assets/61286d32-c9f6-452b-be37-8441ea462a19" />)](https://cpg-promo-lift-margin-simulator.ai.studio)
+[![CPG Promo Simulator Preview](public/image.png)](https://cpg-promo-lift-margin-simulator.ai.studio)
 
 ---
 
