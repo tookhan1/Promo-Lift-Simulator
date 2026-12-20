@@ -29,13 +29,15 @@ CPG analysts typically run promo what-if scenarios across static Excel tabs that
 - **Price Elasticity & Margin Curve:** Evaluates any SKU from 0% to 40% discount with a live break-even discount callout, hover readout, and an interactive **`i`** explainer popover covering elasticity theory, benchmarks, and formulas.
 - **Client CSV Upload & Auto-Cleaning:** Strict-header `.csv` ingestion pipeline (with downloadable template) that strips Excel BOMs, `$`, commas, `%`, trailing `x`, blank rows, casing inconsistencies, and duplicate SKU IDs—displaying a clear row-level validation report before loading data.
 - **Excel-Ready CSV Export:** Downloads a clean, standardized, date-stamped report (e.g., `CPG_Promo_Simulator_All_Retailers_15Pct_Discount_3000_Trade_Spend_2026-12-20.csv`) containing both a KPI summary block and raw numeric SKU rows ready for Excel formulas.
+- **PowerPoint Executive Deck Export (`.pptx`):** Generates a 5-slide widescreen executive summary deck client-side via `pptxgenjs`—complete with cover snapshot, KPI cards, profit bridge, deterministic takeaways, native editable PowerPoint bar & elasticity line charts, and SKU breakdown table.
+- **Multi-SKU Optimization Solver & Scenario Comparison:** Dedicated **Optimizer & Scenarios** tab that solves for the profit-maximizing discount % per SKU under configurable Margin Floor %, Max Discount Cap %, and Trade Spend Budget Cap constraints (with one-click presets), compares Uniform vs. Optimized results, and saves multiple runs locally for side-by-side comparison and CSV export.
 - **Search, Filter & Sort Table:** Client-side SKU search, dynamic category dropdown, clickable column sorting, and live filtered totals.
 - **Explain This Stack Drawer:** Built-in architectural guide translating React, state, and Node.js concepts into plain-English Excel, Power BI, and Python/pandas analogies.
 
 ## Tech Stack
 
 - **Frontend:** React 19, TypeScript, Tailwind CSS v4, Vite, Lucide Icons
-- **Data & Math Layer:** Pure TypeScript formula engine, RFC 4180 CSV parser/cleaner, custom responsive SVG charts (zero heavy charting dependencies)
+- **Data & Exports:** Pure TypeScript formula engine, RFC 4180 CSV parser/cleaner, `pptxgenjs` (`.pptx` export), custom responsive SVG charts
 - **Backend Pattern (Optional):** Node.js / Express example route (`GET /api/skus` in `server.ts`) illustrating where live SQL/ERP data connects
 
 ---
@@ -115,10 +117,13 @@ To run or customize a local copy on your computer, you only need **Node.js (LTS)
     ├── data/skus.ts                       # TypeScript SKU schema, synthetic dataset & scenario presets
     ├── utils/
     │   ├── promoMath.ts                   # Pure formulas, aggregations, elasticity curve & CSV export
-    │   └── csvIngest.ts                   # Strict-header CSV parser, validator, cleaner & template builder
+    │   ├── csvIngest.ts                   # Strict-header CSV parser, validator, cleaner & template builder
+    │   ├── exportDeck.ts                  # Client-side 5-slide PowerPoint (.pptx) deck generator
+    │   └── optimizer.ts                   # Constrained Multi-SKU optimization solver & scenario CSV export
     └── components/
         ├── RetailerRevenueChart.tsx       # Interactive grouped bar chart with cross-filtering
         ├── MarginSensitivityChart.tsx     # Price Elasticity & Margin curve with info popover
+        ├── ScenarioPlannerTab.tsx         # Optimizer solver & saved scenario comparison tab
         ├── SkuTable.tsx                   # Searchable, filterable, sortable SKU breakdown table
         ├── DataImportModal.tsx            # Drag-and-drop CSV upload & cleaning report modal
         └── StackExplainerDrawer.tsx       # Plain-English Excel/Python-to-React architecture guide

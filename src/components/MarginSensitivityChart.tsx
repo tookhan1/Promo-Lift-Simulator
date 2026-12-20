@@ -36,13 +36,19 @@ export function MarginSensitivityChart({
   onSelectSkuId,
   activeDiscountPct,
 }: MarginSensitivityChartProps) {
-  // Tracks hovered discount point for live inspection readout
+  // Tracks hovered and click-pinned discount points for live inspection
   const [hoveredDiscount, setHoveredDiscount] = useState<number | null>(null);
+  const [pinnedDiscount, setPinnedDiscount] = useState<number | null>(null);
   // Tracks whether the Price Elasticity info popover is pinned open or hovered
   const [infoPinned, setInfoPinned] = useState<boolean>(false);
   const [infoHovered, setInfoHovered] = useState<boolean>(false);
   const infoWrapperRef = useRef<HTMLDivElement | null>(null);
   const showInfo = infoPinned || infoHovered;
+
+  // Clear pinned curve point when switching to a different SKU
+  useEffect(() => {
+    setPinnedDiscount(null);
+  }, [selectedSkuId]);
 
   // Close pinned info popover when clicking outside or pressing Escape
   useEffect(() => {
@@ -94,8 +100,8 @@ export function MarginSensitivityChart({
 
   // SVG layout coordinates (scales cleanly to any container width)
   const svgWidth = 960;
-  const svgHeight = 250;
-  const margin = { top: 24, right: 28, bottom: 40, left: 58 };
+  const svgHeight = 272;
+  const margin = { top: 24, right: 28, bottom: 58, left: 78 };
   const plotWidth = svgWidth - margin.left - margin.right;
   const plotHeight = svgHeight - margin.top - margin.bottom;
 
@@ -126,10 +132,17 @@ export function MarginSensitivityChart({
   const activeX = xForDiscount(activeDiscountPct);
   const activeY = yForMargin(currentRow.promoMarginPctBeforeSpend);
 
-  const inspectedPoint =
+  const hoveredPoint =
     hoveredDiscount !== null
       ? curve.find((p) => p.discountPct === hoveredDiscount) ?? null
       : null;
+  const pinnedPoint =
+    pinnedDiscount !== null
+      ? curve.find((p) => p.discountPct === pinnedDiscount) ?? null
+      : null;
+  // Hover previews live; leaving the chart snaps back to the pinned point (if any)
+  const inspectedPoint = hoveredPoint ?? pinnedPoint;
+  const isShowingPinned = hoveredPoint === null && pinnedPoint !== null;
 
   return (
     <section
@@ -229,21 +242,88 @@ export function MarginSensitivityChart({
         </div>
       </div>
 
-      {/* Selected SKU quiet metadata strip */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 mb-3 font-mono tabular-nums">
-        <span className="text-slate-200 font-sans font-medium">{activeSku.id}</span>
-        <span>Base {formatCurrency(activeSku.basePrice, true)}</span>
-        <span className="text-slate-600">·</span>
-        <span>Cost {formatCurrency(activeSku.unitCost, true)}</span>
-        <span className="text-slate-600">·</span>
-        <span>Elasticity {activeSku.liftMultiplier.toFixed(1)}x</span>
-        <span className="text-slate-600">·</span>
-        <span>
-          Break-even disc{' '}
-          <span className="text-amber-400">
-            {breakEvenDiscountPct.toFixed(1)}%
+      {/* Unified top strip: SKU baseline specs (left) + live/hover readout (right) */}
+      <div className="mb-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 rounded-lg border border-slate-800/90 bg-slate-950/60 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-400 font-mono tabular-nums">
+          <span className="text-slate-200 font-sans font-semibold">{activeSku.id}</span>
+          <span>Base {formatCurrency(activeSku.basePrice, true)}</span>
+          <span className="text-slate-700">·</span>
+          <span>Cost {formatCurrency(activeSku.unitCost, true)}</span>
+          <span className="text-slate-700">·</span>
+          <span>Elasticity {activeSku.liftMultiplier.toFixed(1)}x</span>
+          <span className="text-slate-700">·</span>
+          <span>
+            Break-even discount{' '}
+            <span className="text-amber-400 font-medium">
+              {breakEvenDiscountPct.toFixed(1)}%
+            </span>
           </span>
-        </span>
+        </div>
+
+        {/* Live hover / pinned preview (or current slider snapshot when idle) */}
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 font-mono tabular-nums">
+          <span
+            className={`font-sans font-medium ${
+              isShowingPinned
+                ? 'text-amber-300'
+                : inspectedPoint
+                  ? 'text-slate-100'
+                  : 'text-slate-400'
+            }`}
+          >
+            {isShowingPinned && inspectedPoint
+              ? `Pinned @ ${inspectedPoint.discountPct}%`
+              : inspectedPoint
+                ? `Hover @ ${inspectedPoint.discountPct}%`
+                : `Current @ ${activeDiscountPct}%`}
+          </span>
+          {pinnedPoint !== null && (
+            <button
+              type="button"
+              onClick={() => setPinnedDiscount(null)}
+              className="font-sans text-[11px] font-medium text-slate-400 hover:text-white underline cursor-pointer"
+            >
+              Unpin
+            </button>
+          )}
+          <span className="text-slate-300">
+            Price{' '}
+            {formatCurrency(
+              inspectedPoint ? inspectedPoint.promoPrice : currentRow.promoPrice,
+              true
+            )}
+          </span>
+          <span className="text-slate-300">
+            Units{' '}
+            {formatInteger(
+              inspectedPoint ? inspectedPoint.promoUnits : currentRow.promoUnits
+            )}
+          </span>
+          <span className="text-slate-300">
+            GP{' '}
+            {formatCurrency(
+              inspectedPoint
+                ? inspectedPoint.grossProfit
+                : currentRow.promoGrossProfitBeforeSpend
+            )}
+          </span>
+          <span
+            className={`font-semibold ${
+              (inspectedPoint
+                ? inspectedPoint.marginPct
+                : currentRow.promoMarginPctBeforeSpend) < 0
+                ? 'text-rose-400'
+                : 'text-sky-300'
+            }`}
+          >
+            Margin{' '}
+            {formatPercent(
+              inspectedPoint
+                ? inspectedPoint.marginPct
+                : currentRow.promoMarginPctBeforeSpend
+            )}
+          </span>
+        </div>
       </div>
 
       {/* Responsive SVG chart */}
@@ -291,7 +371,7 @@ export function MarginSensitivityChart({
               <text
                 key={tick}
                 x={x}
-                y={margin.top + plotHeight + 24}
+                y={margin.top + plotHeight + 22}
                 textAnchor="middle"
                 className="fill-slate-400 text-[11px] font-mono tabular-nums"
               >
@@ -299,6 +379,25 @@ export function MarginSensitivityChart({
               </text>
             );
           })}
+
+          {/* Clear Y-axis and X-axis titles */}
+          <text
+            x={20}
+            y={margin.top + plotHeight / 2}
+            textAnchor="middle"
+            transform={`rotate(-90, 20, ${margin.top + plotHeight / 2})`}
+            className="fill-slate-300 text-[11px] font-medium tracking-wide"
+          >
+            Gross Margin %
+          </text>
+          <text
+            x={margin.left + plotWidth / 2}
+            y={svgHeight - 10}
+            textAnchor="middle"
+            className="fill-slate-300 text-[11px] font-medium tracking-wide"
+          >
+            Promo Discount %
+          </text>
 
           {/* Translucent fill between curve and 0% line */}
           <path d={areaPath} fill="rgba(56, 189, 248, 0.08)" />
@@ -325,7 +424,7 @@ export function MarginSensitivityChart({
             opacity={0.7}
           />
 
-          {/* Active slider point highlight */}
+          {/* Active slider point highlight with two-line label */}
           <circle
             cx={activeX}
             cy={activeY}
@@ -334,33 +433,79 @@ export function MarginSensitivityChart({
             stroke="#0f172a"
             strokeWidth={2}
           />
-          <text
-            x={activeDiscountPct > 33 ? activeX - 10 : activeX + 10}
-            y={Math.max(margin.top + 12, activeY - 10)}
-            textAnchor={activeDiscountPct > 33 ? 'end' : 'start'}
-            className={`text-[11px] font-mono font-semibold tabular-nums ${
-              currentRow.promoMarginPctBeforeSpend < 0
-                ? 'fill-rose-400'
-                : 'fill-sky-300'
-            }`}
-          >
-            {activeDiscountPct}% → {formatPercent(currentRow.promoMarginPctBeforeSpend)}
-          </text>
+          {(() => {
+            const labelX = activeDiscountPct > 32 ? activeX - 10 : activeX + 10;
+            const anchor = activeDiscountPct > 32 ? 'end' : 'start';
+            const labelY = Math.max(margin.top + 12, activeY - 22);
+            return (
+              <text
+                x={labelX}
+                y={labelY}
+                textAnchor={anchor}
+                className={`text-[11px] font-mono tabular-nums ${
+                  currentRow.promoMarginPctBeforeSpend < 0
+                    ? 'fill-rose-400'
+                    : 'fill-sky-300'
+                }`}
+              >
+                <tspan x={labelX} dy="0" className="font-medium">
+                  Discount {activeDiscountPct}%
+                </tspan>
+                <tspan x={labelX} dy="13" className="font-semibold">
+                  Margin {formatPercent(currentRow.promoMarginPctBeforeSpend)}
+                </tspan>
+              </text>
+            );
+          })()}
 
-          {/* Optional hover indicator dot */}
-          {inspectedPoint && (
-            <circle
-              cx={xForDiscount(inspectedPoint.discountPct)}
-              cy={yForMargin(inspectedPoint.marginPct)}
-              r={4.5}
-              fill="#f8fafc"
-              stroke="#0f172a"
-              strokeWidth={1.5}
-              pointerEvents="none"
-            />
-          )}
+          {/* Hovered or click-pinned crosshair line, dot, and two-line label */}
+          {inspectedPoint && (() => {
+            const px = xForDiscount(inspectedPoint.discountPct);
+            const py = yForMargin(inspectedPoint.marginPct);
+            const isPinnedStyle = isShowingPinned || inspectedPoint.discountPct === pinnedDiscount;
+            const labelX = inspectedPoint.discountPct > 31 ? px - 10 : px + 10;
+            const anchor = inspectedPoint.discountPct > 31 ? 'end' : 'start';
+            const labelY = Math.min(margin.top + plotHeight - 18, py + 16);
+            return (
+              <g pointerEvents="none">
+                <line
+                  x1={px}
+                  y1={margin.top}
+                  x2={px}
+                  y2={margin.top + plotHeight}
+                  stroke={isPinnedStyle ? '#fbbf24' : '#e2e8f0'}
+                  strokeWidth={isPinnedStyle ? 1.25 : 1}
+                  strokeDasharray={isPinnedStyle ? '3 3' : '2 3'}
+                  opacity={isPinnedStyle ? 0.8 : 0.45}
+                />
+                <circle
+                  cx={px}
+                  cy={py}
+                  r={isPinnedStyle ? 6 : 5}
+                  fill={isPinnedStyle ? '#fbbf24' : '#f8fafc'}
+                  stroke="#0f172a"
+                  strokeWidth={1.75}
+                />
+                <text
+                  x={labelX}
+                  y={labelY}
+                  textAnchor={anchor}
+                  className={`text-[11px] font-mono tabular-nums ${
+                    isPinnedStyle ? 'fill-amber-300' : 'fill-slate-100'
+                  }`}
+                >
+                  <tspan x={labelX} dy="0" className="font-medium">
+                    Discount {inspectedPoint.discountPct}%
+                  </tspan>
+                  <tspan x={labelX} dy="13" className="font-semibold">
+                    Margin {formatPercent(inspectedPoint.marginPct)}
+                  </tspan>
+                </text>
+              </g>
+            );
+          })()}
 
-          {/* Invisible vertical hover slices for smooth mouse inspection */}
+          {/* Invisible vertical slices: hover to preview, click to pin/unpin */}
           {curve.map((pt) => {
             const sliceWidth = plotWidth / Math.max(curve.length - 1, 1);
             return (
@@ -372,55 +517,18 @@ export function MarginSensitivityChart({
                 height={plotHeight}
                 fill="transparent"
                 onMouseEnter={() => setHoveredDiscount(pt.discountPct)}
-                className="cursor-crosshair"
+                onClick={() =>
+                  setPinnedDiscount((prev) =>
+                    prev === pt.discountPct ? null : pt.discountPct
+                  )
+                }
+                role="button"
+                aria-label={`Inspect or pin ${pt.discountPct}% discount (${formatPercent(pt.marginPct)} margin)`}
+                className="cursor-pointer"
               />
             );
           })}
         </svg>
-      </div>
-
-      {/* Live readout bar (shows hovered point or active slider point) */}
-      <div className="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-        {inspectedPoint ? (
-          <>
-            <span className="font-medium text-slate-200">
-              Preview at {inspectedPoint.discountPct}% discount
-            </span>
-            <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums text-slate-300">
-              <span>Price {formatCurrency(inspectedPoint.promoPrice, true)}</span>
-              <span>Units {formatInteger(inspectedPoint.promoUnits)}</span>
-              <span>GP {formatCurrency(inspectedPoint.grossProfit)}</span>
-              <span
-                className={
-                  inspectedPoint.marginPct < 0 ? 'text-rose-400' : 'text-sky-300'
-                }
-              >
-                Margin {formatPercent(inspectedPoint.marginPct)}
-              </span>
-            </div>
-          </>
-        ) : (
-          <>
-            <span className="text-slate-400">
-              Current slider at {activeDiscountPct}% discount · Hover curve to compare
-              other discount depths.
-            </span>
-            <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums text-slate-300">
-              <span>Price {formatCurrency(currentRow.promoPrice, true)}</span>
-              <span>Units {formatInteger(currentRow.promoUnits)}</span>
-              <span>GP {formatCurrency(currentRow.promoGrossProfitBeforeSpend)}</span>
-              <span
-                className={
-                  currentRow.promoMarginPctBeforeSpend < 0
-                    ? 'text-rose-400'
-                    : 'text-sky-300'
-                }
-              >
-                Margin {formatPercent(currentRow.promoMarginPctBeforeSpend)}
-              </span>
-            </div>
-          </>
-        )}
       </div>
     </section>
   );

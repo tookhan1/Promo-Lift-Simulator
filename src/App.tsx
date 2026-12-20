@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Download, RotateCcw, Upload } from 'lucide-react';
+import { Check, Download, Presentation, RotateCcw, Upload } from 'lucide-react';
 import {
   DEFAULT_DISCOUNT_PCT,
   DEFAULT_TRADE_SPEND,
@@ -35,11 +35,27 @@ import {
   groupByRetailer,
   summarizePortfolio,
 } from './utils/promoMath.ts';
+import { exportExecutiveDeck } from './utils/exportDeck.ts';
+import { type SavedScenario } from './utils/optimizer.ts';
 import { DataImportModal } from './components/DataImportModal.tsx';
 import { MarginSensitivityChart } from './components/MarginSensitivityChart.tsx';
 import { RetailerRevenueChart } from './components/RetailerRevenueChart.tsx';
+import { ScenarioPlannerTab } from './components/ScenarioPlannerTab.tsx';
 import { SkuTable } from './components/SkuTable.tsx';
 import { StackExplainerDrawer } from './components/StackExplainerDrawer.tsx';
+
+const SCENARIOS_STORAGE_KEY = 'cpg-promo-saved-scenarios-v1';
+
+function loadSavedScenarios(): SavedScenario[] {
+  try {
+    const raw = window.localStorage.getItem(SCENARIOS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SavedScenario[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 export default function App() {
   /* -------------------------------------------------------------------------
@@ -54,14 +70,38 @@ export default function App() {
   const [tradeSpend, setTradeSpend] = useState<number>(DEFAULT_TRADE_SPEND);
   const [selectedRetailer, setSelectedRetailer] = useState<'All' | Retailer>('All');
   const [selectedSkuId, setSelectedSkuId] = useState<string>(SAMPLE_SKUS[0].id);
+  const [activeTab, setActiveTab] = useState<'simulator' | 'planner'>('simulator');
+  const [savedScenarios, setSavedScenarios] = useState<SavedScenario[]>(() =>
+    loadSavedScenarios()
+  );
   const [showExplainer, setShowExplainer] = useState<boolean>(false);
   const [justExported, setJustExported] = useState<boolean>(false);
+  const [isExportingDeck, setIsExportingDeck] = useState<boolean>(false);
+  const [deckExported, setDeckExported] = useState<boolean>(false);
+
+  // Persist saved comparison scenarios cleanly in localStorage (zero backend)
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SCENARIOS_STORAGE_KEY,
+        JSON.stringify(savedScenarios)
+      );
+    } catch {
+      // Ignore quota/private-mode storage errors silently
+    }
+  }, [savedScenarios]);
 
   useEffect(() => {
     if (!justExported) return;
     const timer = window.setTimeout(() => setJustExported(false), 1800);
     return () => window.clearTimeout(timer);
   }, [justExported]);
+
+  useEffect(() => {
+    if (!deckExported) return;
+    const timer = window.setTimeout(() => setDeckExported(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [deckExported]);
 
   /* -------------------------------------------------------------------------
    * 2. CALCULATED MODEL (like Excel formula columns + PivotTable summaries)
@@ -77,6 +117,15 @@ export default function App() {
   const allSimulatedRows = useMemo(
     () => activeSkus.map((sku) => calculateSkuRow(sku, promoDiscountPct)),
     [activeSkus, promoDiscountPct]
+  );
+
+  // Filtered raw SKUs (passed to the Multi-SKU optimizer so it respects retailer filter)
+  const filteredSkus = useMemo(
+    () =>
+      selectedRetailer === 'All'
+        ? activeSkus
+        : activeSkus.filter((sku) => sku.retailer === selectedRetailer),
+    [activeSkus, selectedRetailer]
   );
 
   // Filtered rows feed the KPI cards, profit bridge, and SKU table
@@ -154,6 +203,31 @@ export default function App() {
     setJustExported(true);
   };
 
+  // Generates and downloads a 5-slide editable PowerPoint (.pptx) executive deck
+  const handleExportDeck = async () => {
+    if (isExportingDeck) return;
+    const selectedSku =
+      activeSkus.find((sku) => sku.id === selectedSkuId) ?? activeSkus[0];
+    if (!selectedSku) return;
+
+    setIsExportingDeck(true);
+    try {
+      await exportExecutiveDeck({
+        rows: filteredRows,
+        summary,
+        retailerData: retailerChartData,
+        selectedSku,
+        retailerLabel: selectedRetailerLabel,
+        discountPct: promoDiscountPct,
+        tradeSpend,
+        customDataSource,
+      });
+      setDeckExported(true);
+    } finally {
+      setIsExportingDeck(false);
+    }
+  };
+
   /* -------------------------------------------------------------------------
    * 3. RENDERED DASHBOARD
    * ------------------------------------------------------------------------- */
@@ -177,24 +251,28 @@ export default function App() {
           >
             <a
               href="#overview"
+              onClick={() => setActiveTab('simulator')}
               className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
             >
               Overview
             </a>
             <a
               href="#retailer-chart"
+              onClick={() => setActiveTab('simulator')}
               className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
             >
               Retailer Chart
             </a>
             <a
               href="#elasticity-chart"
+              onClick={() => setActiveTab('simulator')}
               className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
             >
               Price Elasticity
             </a>
             <a
               href="#sku-table"
+              onClick={() => setActiveTab('simulator')}
               className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
             >
               SKU Table
@@ -297,6 +375,29 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => void handleExportDeck()}
+              disabled={isExportingDeck}
+              className={`inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                isExportingDeck
+                  ? 'border-slate-700 bg-slate-800 text-slate-400 cursor-wait'
+                  : 'border-sky-400/60 bg-sky-500 text-slate-950 hover:bg-sky-400 cursor-pointer'
+              }`}
+            >
+              {deckExported ? (
+                <>
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Deck downloaded</span>
+                </>
+              ) : (
+                <>
+                  <Presentation className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{isExportingDeck ? 'Building deck...' : 'Export Deck (.pptx)'}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={handleReset}
               disabled={isDefaultState}
               className={`inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
@@ -311,6 +412,71 @@ export default function App() {
           </div>
         </div>
 
+        {/* Workspace View Switcher: Simulator vs Optimizer & Scenarios */}
+        <div
+          className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800"
+          role="tablist"
+          aria-label="Workspace views"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'simulator'}
+            onClick={() => setActiveTab('simulator')}
+            className={`px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              activeTab === 'simulator'
+                ? 'bg-slate-800 text-white'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Simulator
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'planner'}
+            onClick={() => setActiveTab('planner')}
+            className={`px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              activeTab === 'planner'
+                ? 'bg-slate-800 text-white'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Optimizer &amp; Scenarios
+            {savedScenarios.length > 0 && (
+              <span className="ml-1.5 font-mono text-[11px] text-sky-400">
+                ({savedScenarios.length})
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeTab === 'planner' ? (
+          <ScenarioPlannerTab
+            skus={filteredSkus}
+            retailerLabel={selectedRetailerLabel}
+            currentDiscountPct={promoDiscountPct}
+            currentTradeSpend={tradeSpend}
+            savedScenarios={savedScenarios}
+            onSaveScenario={(scenario) =>
+              setSavedScenarios((prev) => [scenario, ...prev])
+            }
+            onDeleteScenario={(id) =>
+              setSavedScenarios((prev) => prev.filter((item) => item.id !== id))
+            }
+            onLoadScenario={(discountPct, spend) => {
+              setPromoDiscountPct(discountPct);
+              setTradeSpend(spend);
+              setActiveTab('simulator');
+            }}
+            onApplyOptimalToSimulator={(avgDiscountPct, cappedSpend) => {
+              setPromoDiscountPct(avgDiscountPct);
+              setTradeSpend(cappedSpend);
+              setActiveTab('simulator');
+            }}
+          />
+        ) : (
+          <>
         {/* Simulation Controls Panel (Inputs: 2 Sliders + Retailer Slicer) */}
         <section
           aria-label="Simulation controls"
@@ -669,6 +835,8 @@ export default function App() {
           selectedSkuId={selectedSkuId}
           onSelectSkuId={setSelectedSkuId}
         />
+          </>
+        )}
       </main>
 
       {/* Quiet Footer */}
