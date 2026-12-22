@@ -18,6 +18,7 @@ import {
   DEFAULT_TRADE_SPEND,
   SAMPLE_SKUS,
   SIMULATION_PRESETS,
+  skuRowKey,
   type Retailer,
   type SKU,
   type SimulationPreset,
@@ -69,7 +70,7 @@ export default function App() {
   const [promoDiscountPct, setPromoDiscountPct] = useState<number>(DEFAULT_DISCOUNT_PCT);
   const [tradeSpend, setTradeSpend] = useState<number>(DEFAULT_TRADE_SPEND);
   const [selectedRetailer, setSelectedRetailer] = useState<'All' | Retailer>('All');
-  const [selectedSkuId, setSelectedSkuId] = useState<string>(SAMPLE_SKUS[0].id);
+  const [selectedSkuKey, setSelectedSkuKey] = useState<string>(skuRowKey(SAMPLE_SKUS[0]));
   const [activeTab, setActiveTab] = useState<'simulator' | 'planner'>('simulator');
   const [savedScenarios, setSavedScenarios] = useState<SavedScenario[]>(() =>
     loadSavedScenarios()
@@ -174,7 +175,7 @@ export default function App() {
     setActiveSkus(newSkus);
     setCustomDataSource(sourceFileName);
     setSelectedRetailer('All');
-    setSelectedSkuId(newSkus[0].id);
+    setSelectedSkuKey(skuRowKey(newSkus[0]));
   };
 
   // Restores the 6 built-in synthetic sample SKUs
@@ -182,7 +183,7 @@ export default function App() {
     setActiveSkus(SAMPLE_SKUS);
     setCustomDataSource(null);
     setSelectedRetailer('All');
-    setSelectedSkuId(SAMPLE_SKUS[0].id);
+    setSelectedSkuKey(skuRowKey(SAMPLE_SKUS[0]));
   };
 
   // Generates and downloads a clean Excel-ready CSV of the active summary + SKU table
@@ -207,7 +208,7 @@ export default function App() {
   const handleExportDeck = async () => {
     if (isExportingDeck) return;
     const selectedSku =
-      activeSkus.find((sku) => sku.id === selectedSkuId) ?? activeSkus[0];
+      activeSkus.find((sku) => skuRowKey(sku) === selectedSkuKey) ?? activeSkus[0];
     if (!selectedSku) return;
 
     setIsExportingDeck(true);
@@ -702,37 +703,29 @@ export default function App() {
             </div>
           </div>
 
-          {/* KPI 4: Promo ROI */}
+          {/* KPI 4: ROI on the full promo cost (markdown + fixed spend) */}
           <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <div className="text-xs font-medium text-slate-400">Promo ROI</div>
+            <div className="text-xs font-medium text-slate-400">ROI on Total Promo Cost</div>
             <div
               className={`mt-2 font-mono text-2xl sm:text-[26px] font-semibold tabular-nums ${
-                summary.roiPct === null
+                summary.totalRoiPct === null
                   ? 'text-slate-300'
-                  : summary.roiPct >= 0
+                  : summary.totalRoiPct >= 0
                     ? 'text-emerald-400'
                     : 'text-rose-400'
               }`}
             >
-              {summary.roiPct === null ? 'N/A' : formatSignedPercent(summary.roiPct, 1)}
+              {summary.totalRoiPct === null
+                ? 'N/A'
+                : formatSignedPercent(summary.totalRoiPct, 1)}
             </div>
             <div className="mt-1.5 text-xs text-slate-400 font-mono tabular-nums">
               {summary.roiPct === null ? (
-                <span>No trade spend entered</span>
+                <span>No fixed trade spend</span>
               ) : (
-                <>
-                  <span
-                    className={
-                      summary.netIncrementalProfit >= 0
-                        ? 'text-emerald-400'
-                        : 'text-rose-400'
-                    }
-                  >
-                    {formatSignedCurrency(summary.netIncrementalProfit)}
-                  </span>
-                  <span className="text-slate-600 mx-1.5">·</span>
-                  <span>net profit</span>
-                </>
+                <span>
+                  {formatSignedPercent(summary.roiPct, 1)} on fixed spend
+                </span>
               )}
             </div>
           </div>
@@ -804,6 +797,19 @@ export default function App() {
                   </dd>
                 </div>
               </dl>
+
+              <p className="mt-3 text-xs text-slate-400 leading-relaxed">
+                Total promo cost is{' '}
+                <span className="font-mono tabular-nums text-slate-300">
+                  {formatCurrency(summary.totalPromoInvestment)}
+                </span>
+                :{' '}
+                <span className="font-mono tabular-nums text-slate-300">
+                  {formatCurrency(summary.markdownCost)}
+                </span>{' '}
+                in price discounts (already counted in the gross profit above) plus fixed
+                trade spend.
+              </p>
             </div>
 
             {/* Compact transparent formula note */}
@@ -813,7 +819,7 @@ export default function App() {
                 Promo Units = Base × (1 + Disc% × LiftMult)
               </div>
               <div className="font-mono text-slate-400">
-                ROI = (Inc. Gross Profit − Spend) ÷ Spend
+                ROI = Net Incr. Profit ÷ (Discount Cost + Spend)
               </div>
             </div>
           </div>
@@ -822,8 +828,8 @@ export default function App() {
         {/* Price Elasticity & Margin Curve for the selected SKU */}
         <MarginSensitivityChart
           skus={activeSkus}
-          selectedSkuId={selectedSkuId}
-          onSelectSkuId={setSelectedSkuId}
+          selectedSkuKey={selectedSkuKey}
+          onSelectSkuKey={setSelectedSkuKey}
           activeDiscountPct={promoDiscountPct}
         />
 
@@ -832,8 +838,8 @@ export default function App() {
           rows={filteredRows}
           activeDiscountPct={promoDiscountPct}
           selectedRetailerLabel={selectedRetailerLabel}
-          selectedSkuId={selectedSkuId}
-          onSelectSkuId={setSelectedSkuId}
+          selectedSkuKey={selectedSkuKey}
+          onSelectSkuKey={setSelectedSkuKey}
         />
           </>
         )}

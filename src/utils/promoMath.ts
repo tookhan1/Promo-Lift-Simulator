@@ -45,8 +45,14 @@ export interface PortfolioSummary {
   netIncrementalProfit: number;
   baselineMarginPct: number;
   promoMarginPct: number; // Net of trade spend
-  /** null when tradeSpend === 0 (avoids Excel #DIV/0! error) */
+  /** ROI on fixed trade spend only. null when tradeSpend === 0 (avoids #DIV/0!) */
   roiPct: number | null;
+  /** Price-cut cost: promo units × (base price − promo price). Already inside gross profit. */
+  markdownCost: number;
+  /** Markdown cost + fixed trade spend */
+  totalPromoInvestment: number;
+  /** ROI on the full promo cost. null when nothing was invested */
+  totalRoiPct: number | null;
 }
 
 /** Aggregated revenue by retailer (like Excel PIVOT TABLE or pandas groupby) */
@@ -145,6 +151,16 @@ export function summarizePortfolio(
   // Guard against division by zero when Trade Spend = $0
   const roiPct = tradeSpend > 0 ? (netIncrementalProfit / tradeSpend) * 100 : null;
 
+  // The price cut is also money invested in the promo. It is NOT subtracted from
+  // profit again here: promo revenue already uses the lower promo price.
+  const markdownCost = rows.reduce(
+    (sum, r) => sum + r.promoUnits * (r.basePrice - r.promoPrice),
+    0
+  );
+  const totalPromoInvestment = markdownCost + tradeSpend;
+  const totalRoiPct =
+    totalPromoInvestment > 0 ? (netIncrementalProfit / totalPromoInvestment) * 100 : null;
+
   return {
     skuCount: rows.length,
     baselineUnits,
@@ -163,6 +179,9 @@ export function summarizePortfolio(
     baselineMarginPct,
     promoMarginPct,
     roiPct,
+    markdownCost,
+    totalPromoInvestment,
+    totalRoiPct,
   };
 }
 
@@ -306,8 +325,19 @@ export function buildSimulationCsv({
     toCsvLine(['Net Incremental Profit', summary.netIncrementalProfit.toFixed(2), 'USD']),
     toCsvLine(['Baseline Margin %', summary.baselineMarginPct.toFixed(2), '%']),
     toCsvLine(['Promo Margin % (Net of Spend)', summary.promoMarginPct.toFixed(2), '%']),
+    toCsvLine(['Markdown Cost', summary.markdownCost.toFixed(2), 'USD (already in gross profit)']),
     toCsvLine([
-      'Promo ROI %',
+      'Total Promo Cost',
+      summary.totalPromoInvestment.toFixed(2),
+      'USD (markdown + fixed trade spend)',
+    ]),
+    toCsvLine([
+      'ROI on Total Promo Cost %',
+      summary.totalRoiPct === null ? 'N/A' : summary.totalRoiPct.toFixed(2),
+      summary.totalRoiPct === null ? 'No promo cost' : '%',
+    ]),
+    toCsvLine([
+      'ROI on Fixed Spend Only %',
       summary.roiPct === null ? 'N/A' : summary.roiPct.toFixed(2),
       summary.roiPct === null ? 'No trade spend entered' : '%',
     ]),
@@ -453,6 +483,34 @@ export function buildExportCsvFilename(
 /* ---------------------------------------------------------------------------
  * Sensitivity Curve Helper (Excel "What-If Analysis → 1-Variable Data Table")
  * --------------------------------------------------------------------------- */
+
+export interface DiscountThresholds {
+  /** Discount where promo price equals unit cost (0% unit margin) */
+  zeroMarginDiscountPct: number;
+  /**
+   * Deepest discount that still earns at least the no-promo gross profit, before
+   * fixed trade spend. null when every discount earns less than no promo.
+   */
+  breakEvenDiscountPct: number | null;
+}
+
+/**
+ * Break-even comes from solving, for discount d (as a ratio):
+ *   Base × (1 + d × Lift) × (Price × (1 − d) − Cost) = Base × (Price − Cost)
+ * which simplifies to d = (Price − Cost) ÷ Price − 1 ÷ Lift.
+ */
+export function getDiscountThresholds(
+  sku: Pick<SKU, 'basePrice' | 'unitCost' | 'liftMultiplier'>
+): DiscountThresholds {
+  const zeroMarginDiscountPct =
+    sku.basePrice > 0 ? ((sku.basePrice - sku.unitCost) / sku.basePrice) * 100 : 0;
+  const breakEven =
+    sku.liftMultiplier > 0 ? zeroMarginDiscountPct - 100 / sku.liftMultiplier : 0;
+  return {
+    zeroMarginDiscountPct,
+    breakEvenDiscountPct: breakEven > 0 ? breakEven : null,
+  };
+}
 
 export interface SensitivityPoint {
   discountPct: number;

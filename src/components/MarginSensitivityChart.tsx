@@ -6,34 +6,35 @@
  *   - Think of this as an Excel What-If 1-Variable Data Table plotted as a
  *     Line Chart: X-axis = Promo Discount % (0%–40%), Y-axis = Gross Margin %.
  *   - A live sky-blue marker tracks the active Promo Discount % slider, and a
- *     dashed break-even line highlights where margin turns negative.
+ *     dashed zero-margin line highlights where margin turns negative.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
-import { type SKU } from '../data/skus.ts';
+import { skuRowKey, type SKU } from '../data/skus.ts';
 import {
   buildSkuSensitivityCurve,
   calculateSkuRow,
   formatCurrency,
   formatInteger,
   formatPercent,
+  getDiscountThresholds,
 } from '../utils/promoMath.ts';
 
 interface MarginSensitivityChartProps {
   /** All available SKUs so the analyst can inspect any SKU in the dropdown */
   skus: SKU[];
-  /** Currently selected SKU ID (also updated when clicking a row in SkuTable) */
-  selectedSkuId: string;
-  onSelectSkuId: (skuId: string) => void;
+  /** Currently selected row key, SKU + retailer (also updated when clicking a row in SkuTable) */
+  selectedSkuKey: string;
+  onSelectSkuKey: (skuId: string) => void;
   /** Live discount % from the global slider */
   activeDiscountPct: number;
 }
 
 export function MarginSensitivityChart({
   skus,
-  selectedSkuId,
-  onSelectSkuId,
+  selectedSkuKey,
+  onSelectSkuKey,
   activeDiscountPct,
 }: MarginSensitivityChartProps) {
   // Tracks hovered and click-pinned discount points for live inspection
@@ -48,7 +49,7 @@ export function MarginSensitivityChart({
   // Clear pinned curve point when switching to a different SKU
   useEffect(() => {
     setPinnedDiscount(null);
-  }, [selectedSkuId]);
+  }, [selectedSkuKey]);
 
   // Close pinned info popover when clicking outside or pressing Escape
   useEffect(() => {
@@ -70,8 +71,8 @@ export function MarginSensitivityChart({
   }, [infoPinned]);
 
   const activeSku = useMemo(
-    () => skus.find((sku) => sku.id === selectedSkuId) ?? skus[0],
-    [skus, selectedSkuId]
+    () => skus.find((sku) => skuRowKey(sku) === selectedSkuKey) ?? skus[0],
+    [skus, selectedSkuKey]
   );
 
   // Compute curve points (0%, 2%, 4%, ... 40%) and exact live slider point
@@ -84,11 +85,7 @@ export function MarginSensitivityChart({
     [activeSku, activeDiscountPct]
   );
 
-  // Exact discount % where Promo Price equals Unit Cost (0% unit margin)
-  const breakEvenDiscountPct =
-    activeSku.basePrice > 0
-      ? ((activeSku.basePrice - activeSku.unitCost) / activeSku.basePrice) * 100
-      : 0;
+  const { zeroMarginDiscountPct, breakEvenDiscountPct } = getDiscountThresholds(activeSku);
 
   // Dynamic Y-axis bounds padded cleanly around min/max margin %
   const margins = curve.map((p) => p.marginPct);
@@ -209,8 +206,13 @@ export function MarginSensitivityChart({
                   <p className="text-slate-400">
                     <strong>How to apply it:</strong> Use <span className="font-mono">1.0–2.0</span>{' '}
                     for everyday staples and <span className="font-mono">3.0–4.5</span>{' '}
-                    for snacks/beverages. Watch the curve to find the deepest discount
-                    that stays well above the dashed 0% break-even line.
+                    for snacks/beverages.
+                  </p>
+                  <p className="text-slate-400">
+                    <strong>Break-even vs no promo</strong> is the deepest discount that still
+                    earns as much gross profit as running no promo, before fixed trade spend:{' '}
+                    <span className="font-mono">Margin % − 1 ÷ Elasticity</span>. It comes well
+                    before the dashed zero-margin line, where price only covers unit cost.
                   </p>
                 </div>
               )}
@@ -229,12 +231,12 @@ export function MarginSensitivityChart({
           </label>
           <select
             id="elasticity-sku-select"
-            value={activeSku.id}
-            onChange={(e) => onSelectSkuId(e.target.value)}
+            value={skuRowKey(activeSku)}
+            onChange={(e) => onSelectSkuKey(e.target.value)}
             className="h-9 px-3 rounded-lg bg-slate-950 border border-slate-800 text-xs font-medium text-slate-100 focus:outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400 cursor-pointer max-w-full"
           >
             {skus.map((sku) => (
-              <option key={sku.id} value={sku.id}>
+              <option key={skuRowKey(sku)} value={skuRowKey(sku)}>
                 {sku.name} · {sku.retailer}
               </option>
             ))}
@@ -253,11 +255,15 @@ export function MarginSensitivityChart({
           <span>Elasticity {activeSku.liftMultiplier.toFixed(1)}x</span>
           <span className="text-slate-700">·</span>
           <span>
-            Break-even discount{' '}
+            Break-even vs no promo{' '}
             <span className="text-amber-400 font-medium">
-              {breakEvenDiscountPct.toFixed(1)}%
+              {breakEvenDiscountPct === null
+                ? 'none (any discount loses profit)'
+                : `${breakEvenDiscountPct.toFixed(1)}%`}
             </span>
           </span>
+          <span className="text-slate-700">·</span>
+          <span>Zero margin at {zeroMarginDiscountPct.toFixed(1)}%</span>
         </div>
 
         {/* Live hover / pinned preview (or current slider snapshot when idle) */}

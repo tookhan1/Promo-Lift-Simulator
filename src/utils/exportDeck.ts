@@ -25,6 +25,7 @@ import {
   formatSignedCurrency,
   formatSignedInteger,
   formatSignedPercent,
+  getDiscountThresholds,
   type PortfolioSummary,
   type RetailerComparison,
   type SkuSimulationRow,
@@ -167,13 +168,13 @@ function buildExecutiveHeadline(
   retailerLabel: string
 ): string {
   const scope = retailerLabel === 'All Retailers' ? 'Portfolio' : retailerLabel;
-  if (summary.roiPct === null) {
+  if (summary.totalRoiPct === null) {
     return `${discountPct}% promo on ${scope} lifts volume ${formatSignedPercent(summary.unitLiftPct, 1)} with $0 trade spend`;
   }
-  if (summary.roiPct >= 0) {
-    return `${discountPct}% promo on ${scope} adds ${formatSignedCurrency(summary.revenueDelta)} revenue at ${formatSignedPercent(summary.roiPct, 1)} ROI`;
+  if (summary.totalRoiPct >= 0) {
+    return `${discountPct}% promo on ${scope} adds ${formatSignedCurrency(summary.revenueDelta)} revenue at ${formatSignedPercent(summary.totalRoiPct, 1)} ROI`;
   }
-  return `${discountPct}% promo on ${scope} grows revenue ${formatSignedCurrency(summary.revenueDelta)}, but ROI turns ${formatSignedPercent(summary.roiPct, 1)}`;
+  return `${discountPct}% promo on ${scope} grows revenue ${formatSignedCurrency(summary.revenueDelta)}, but ROI turns ${formatSignedPercent(summary.totalRoiPct, 1)}`;
 }
 
 /** Generates and triggers download of the 5-slide PowerPoint executive summary */
@@ -347,16 +348,17 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
       accent: summary.promoMarginPct < 0 ? COLORS.rose : COLORS.textPrimary,
     },
     {
-      label: 'Promo ROI',
-      value: summary.roiPct === null ? 'N/A' : formatSignedPercent(summary.roiPct, 1),
+      label: 'ROI on Total Promo Cost',
+      value:
+        summary.totalRoiPct === null ? 'N/A' : formatSignedPercent(summary.totalRoiPct, 1),
       sub:
         summary.roiPct === null
           ? 'No fixed trade spend entered'
-          : `${formatSignedCurrency(summary.netIncrementalProfit)} net incremental profit`,
+          : `${formatSignedPercent(summary.roiPct, 1)} on fixed spend only`,
       accent:
-        summary.roiPct === null
+        summary.totalRoiPct === null
           ? COLORS.textSecondary
-          : summary.roiPct >= 0
+          : summary.totalRoiPct >= 0
             ? COLORS.emerald
             : COLORS.rose,
     },
@@ -546,8 +548,8 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
       : 'No SKUs match the active filter.',
     `Margin shifts ${marginDeltaPts >= 0 ? '+' : ''}${marginDeltaPts.toFixed(1)} pts (from ${formatPercent(summary.baselineMarginPct)} to ${formatPercent(summary.promoMarginPct)} net of trade spend).`,
     summary.tradeSpend > 0
-      ? `Break-even trade spend at ${discountPct}% discount is ${formatCurrency(Math.max(0, summary.incrementalGrossProfitBeforeSpend))}.`
-      : 'Enter fixed trade spend to evaluate promotional ROI and break-even thresholds.',
+      ? `Total promo cost is ${formatCurrency(summary.totalPromoInvestment)}: ${formatCurrency(summary.markdownCost)} in discounts plus ${formatCurrency(summary.tradeSpend)} fixed spend. Fixed spend breaks even at ${formatCurrency(Math.max(0, summary.incrementalGrossProfitBeforeSpend))}.`
+      : `Price discounts cost ${formatCurrency(summary.markdownCost)}. No fixed trade spend was entered.`,
   ];
 
   slide2.addText(
@@ -716,10 +718,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
   const slide4 = pptx.addSlide();
   const skuCurve = buildSkuSensitivityCurve(selectedSku, 5, 40);
   const currentSkuRow = calculateSkuRow(selectedSku, discountPct);
-  const breakEvenDisc =
-    selectedSku.basePrice > 0
-      ? ((selectedSku.basePrice - selectedSku.unitCost) / selectedSku.basePrice) * 100
-      : 0;
+  const { zeroMarginDiscountPct, breakEvenDiscountPct } = getDiscountThresholds(selectedSku);
 
   applyContentChrome(
     slide4,
@@ -737,7 +736,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
       values: skuCurve.map((pt) => Number(pt.marginPct.toFixed(1))),
     },
     {
-      name: 'Break-Even (0%)',
+      name: 'Zero Margin (0%)',
       labels: skuCurve.map((pt) => `${pt.discountPct}%`),
       values: skuCurve.map(() => 0),
     },
@@ -802,11 +801,16 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
       formatPercent(currentSkuRow.promoMarginPctBeforeSpend),
       currentSkuRow.promoMarginPctBeforeSpend < 0 ? COLORS.rose : COLORS.emerald,
     ],
-    ['Break-Even Disc.', `${breakEvenDisc.toFixed(1)}%`, COLORS.amber],
+    ['Zero-Margin Disc.', `${zeroMarginDiscountPct.toFixed(1)}%`, COLORS.textSecondary],
+    [
+      'Break-Even Disc.*',
+      breakEvenDiscountPct === null ? 'None' : `${breakEvenDiscountPct.toFixed(1)}%`,
+      COLORS.amber,
+    ],
   ];
 
   econLines.forEach(([label, val, color], idx) => {
-    const y = 1.82 + idx * 0.34;
+    const y = 1.8 + idx * 0.3;
     slide4.addText(label, {
       x: 7.0,
       y,
@@ -855,7 +859,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
   });
 
   slide4.addText(
-    'Lift % = Discount % × Elasticity\nPromo Units = Base × (1 + Lift %)\nBreak-Even = (Price − Cost) ÷ Price',
+    'Lift % = Discount % × Elasticity\nPromo Units = Base × (1 + Lift %)\n*vs no promo: Margin % − 1 ÷ Elasticity',
     {
       x: 7.0,
       y: 4.3,

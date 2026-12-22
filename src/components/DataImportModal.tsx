@@ -18,7 +18,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { type SKU } from '../data/skus.ts';
+import { skuRowKey, type SKU } from '../data/skus.ts';
 import {
   buildCsvTemplate,
   OPTIONAL_CSV_HEADERS,
@@ -144,11 +144,11 @@ export function DataImportModal({
               id="import-csv-title"
               className="text-lg font-semibold tracking-tight text-slate-100"
             >
-              Import Client CSV Data
+              Import SKU CSV
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              Upload your own SKU file to validate headers, auto-clean Excel formatting,
-              and run live simulations locally in your browser.
+              Upload a SKU file to check it, clean Excel formatting, and run simulations
+              locally in your browser. Use synthetic or public data only.
             </p>
           </div>
           <button
@@ -163,6 +163,180 @@ export function DataImportModal({
 
         {/* Body */}
         <div className="p-6 space-y-5 text-sm">
+          {/* Drag-and-drop / File Picker */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            role="button"
+            tabIndex={0}
+            className={`rounded-xl border border-dashed p-6 text-center transition-colors cursor-pointer ${
+              isDragging
+                ? 'border-sky-400 bg-sky-500/10'
+                : 'border-slate-700 bg-slate-950/60 hover:border-slate-500 hover:bg-slate-950'
+            }`}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <Upload
+              className="w-6 h-6 text-sky-400 mx-auto mb-2"
+              aria-hidden="true"
+            />
+            <p className="text-sm font-medium text-slate-200">
+              {selectedFileName
+                ? `Selected: ${selectedFileName}`
+                : 'Drop a CSV file here or click to browse'}
+            </p>
+            <p className="text-xs text-slate-400 mt-1">
+              Auto-cleans $, thousands commas, %, blank rows, and casing. If a SKU repeats at
+              the same retailer, the latest row is kept. Files never leave your browser.
+            </p>
+          </div>
+
+          {/* Validation & Cleaning Report */}
+          {report && (
+            <div className="space-y-3" aria-live="polite">
+              {/* Fatal Schema Errors */}
+              {report.fatalErrors.length > 0 && (
+                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200 space-y-1.5">
+                  <div className="flex items-center gap-2 font-medium text-rose-300">
+                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Cannot import file yet</span>
+                  </div>
+                  {report.fatalErrors.map((err) => (
+                    <p key={err} className="leading-relaxed">
+                      {err}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {/* Ready Summary */}
+              {canImport && (
+                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2
+                      className="w-4 h-4 text-emerald-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Read <strong>{report.totalRowsRead}</strong>{' '}
+                      {report.totalRowsRead === 1 ? 'row' : 'rows'}:{' '}
+                      <strong>{report.skus.length}</strong> ready to load,{' '}
+                      <strong>{report.rowWarnings.length}</strong> skipped,{' '}
+                      <strong>{report.replacedRows.length}</strong> replaced.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleClearUpload}
+                    className="text-slate-300 hover:text-white underline cursor-pointer shrink-0"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+
+              {/* Anything that lost or may distort data comes before routine cleaning */}
+              {[
+                { title: 'Skipped rows', items: report.rowWarnings },
+                { title: 'Replaced rows (same SKU and retailer)', items: report.replacedRows },
+                { title: 'Loaded, but please check', items: report.valueWarnings },
+              ].map(
+                (group) =>
+                  group.items.length > 0 && (
+                    <div key={group.title} className="space-y-1">
+                      <h3 className="text-xs font-medium text-amber-300">
+                        {group.title} ({group.items.length})
+                      </h3>
+                      <ul className="text-xs text-amber-200/90 list-disc pl-5 space-y-1 max-h-28 overflow-y-auto">
+                        {group.items.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
+              )}
+
+              {/* Auto-Cleaning Log */}
+              {report.cleaningActions.length > 0 && (
+                <div className="space-y-1">
+                  <h3 className="text-xs font-medium text-slate-300">
+                    Automatic cleaning applied
+                  </h3>
+                  <ul className="text-xs text-slate-400 list-disc pl-5 space-y-1">
+                    {report.cleaningActions.map((action) => (
+                      <li key={action}>{action}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Compact Preview of Cleaned Rows */}
+              {canImport && (
+                <div className="space-y-1.5">
+                  <h3 className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                    <span>Preview (first {Math.min(report.skus.length, 5)} cleaned SKUs)</span>
+                  </h3>
+                  <div className="border border-slate-800 rounded-lg overflow-x-auto bg-slate-950/50">
+                    <table className="w-full text-xs">
+                      <thead className="border-b border-slate-800 text-slate-400">
+                        <tr>
+                          <th className="text-left py-2 px-3 font-medium">SKU</th>
+                          <th className="text-left py-2 px-3 font-medium">Retailer</th>
+                          <th className="text-right py-2 px-3 font-medium">Base</th>
+                          <th className="text-right py-2 px-3 font-medium">Cost</th>
+                          <th className="text-right py-2 px-3 font-medium">Units</th>
+                          <th className="text-right py-2 px-3 font-medium">Elasticity</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {report.skus.slice(0, 5).map((sku) => (
+                          <tr key={skuRowKey(sku)}>
+                            <td className="py-1.5 px-3 text-slate-200 whitespace-nowrap">
+                              {sku.name}
+                            </td>
+                            <td className="py-1.5 px-3 text-slate-400 whitespace-nowrap">
+                              {sku.retailer}
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-200">
+                              {formatCurrency(sku.basePrice, true)}
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-400">
+                              {formatCurrency(sku.unitCost, true)}
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-300">
+                              {formatInteger(sku.baselineWeeklyUnits)}
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-sky-300">
+                              {sku.liftMultiplier.toFixed(1)}x
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Template + strict schema reference */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -207,174 +381,6 @@ export function DataImportModal({
               </table>
             </div>
           </div>
-
-          {/* Drag-and-drop / File Picker */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                fileInputRef.current?.click();
-              }
-            }}
-            role="button"
-            tabIndex={0}
-            className={`rounded-xl border border-dashed p-6 text-center transition-colors cursor-pointer ${
-              isDragging
-                ? 'border-sky-400 bg-sky-500/10'
-                : 'border-slate-700 bg-slate-950/60 hover:border-slate-500 hover:bg-slate-950'
-            }`}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            <Upload
-              className="w-6 h-6 text-sky-400 mx-auto mb-2"
-              aria-hidden="true"
-            />
-            <p className="text-sm font-medium text-slate-200">
-              {selectedFileName
-                ? `Selected: ${selectedFileName}`
-                : 'Drop a CSV file here or click to browse'}
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              Auto-cleans $, commas, %, blank rows, casing, and duplicate SKU IDs. Files
-              never leave your browser.
-            </p>
-          </div>
-
-          {/* Validation & Cleaning Report */}
-          {report && (
-            <div className="space-y-3 border-t border-slate-800 pt-4">
-              {/* Fatal Schema Errors */}
-              {report.fatalErrors.length > 0 && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200 space-y-1.5">
-                  <div className="flex items-center gap-2 font-medium text-rose-300">
-                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>Cannot import file yet</span>
-                  </div>
-                  {report.fatalErrors.map((err) => (
-                    <p key={err} className="leading-relaxed">
-                      {err}
-                    </p>
-                  ))}
-                </div>
-              )}
-
-              {/* Ready Summary */}
-              {canImport && (
-                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2
-                      className="w-4 h-4 text-emerald-400 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      Ready to load <strong>{report.skus.length}</strong> clean{' '}
-                      {report.skus.length === 1 ? 'SKU' : 'SKUs'}
-                      {report.rowWarnings.length > 0
-                        ? ` (${report.rowWarnings.length} invalid row${report.rowWarnings.length === 1 ? '' : 's'} skipped)`
-                        : ''}
-                      .
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClearUpload}
-                    className="text-slate-300 hover:text-white underline cursor-pointer shrink-0"
-                  >
-                    Clear
-                  </button>
-                </div>
-              )}
-
-              {/* Auto-Cleaning Log */}
-              {report.cleaningActions.length > 0 && (
-                <div className="space-y-1">
-                  <h3 className="text-xs font-medium text-slate-300">
-                    Automatic cleaning applied
-                  </h3>
-                  <ul className="text-xs text-slate-400 list-disc pl-5 space-y-1">
-                    {report.cleaningActions.map((action) => (
-                      <li key={action}>{action}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Row Warnings */}
-              {report.rowWarnings.length > 0 && (
-                <div className="space-y-1">
-                  <h3 className="text-xs font-medium text-amber-300">
-                    Skipped row warnings
-                  </h3>
-                  <ul className="text-xs text-amber-200/90 list-disc pl-5 space-y-1 max-h-28 overflow-y-auto">
-                    {report.rowWarnings.map((warn) => (
-                      <li key={warn}>{warn}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Compact Preview of Cleaned Rows */}
-              {canImport && (
-                <div className="space-y-1.5">
-                  <h3 className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                    <span>Preview (first {Math.min(report.skus.length, 5)} cleaned SKUs)</span>
-                  </h3>
-                  <div className="border border-slate-800 rounded-lg overflow-x-auto bg-slate-950/50">
-                    <table className="w-full text-xs">
-                      <thead className="border-b border-slate-800 text-slate-400">
-                        <tr>
-                          <th className="text-left py-2 px-3 font-medium">SKU</th>
-                          <th className="text-left py-2 px-3 font-medium">Retailer</th>
-                          <th className="text-right py-2 px-3 font-medium">Base</th>
-                          <th className="text-right py-2 px-3 font-medium">Cost</th>
-                          <th className="text-right py-2 px-3 font-medium">Units</th>
-                          <th className="text-right py-2 px-3 font-medium">Elasticity</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800/70">
-                        {report.skus.slice(0, 5).map((sku) => (
-                          <tr key={sku.id}>
-                            <td className="py-1.5 px-3 text-slate-200 whitespace-nowrap">
-                              {sku.name}
-                            </td>
-                            <td className="py-1.5 px-3 text-slate-400 whitespace-nowrap">
-                              {sku.retailer}
-                            </td>
-                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-200">
-                              {formatCurrency(sku.basePrice, true)}
-                            </td>
-                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-400">
-                              {formatCurrency(sku.unitCost, true)}
-                            </td>
-                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-300">
-                              {formatInteger(sku.baselineWeeklyUnits)}
-                            </td>
-                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-sky-300">
-                              {sku.liftMultiplier.toFixed(1)}x
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Footer Actions */}

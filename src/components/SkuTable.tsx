@@ -11,6 +11,7 @@
 
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, LineChart, Search, X } from 'lucide-react';
+import { skuRowKey } from '../data/skus.ts';
 import {
   formatCurrency,
   formatInteger,
@@ -35,16 +36,16 @@ interface SkuTableProps {
   rows: SkuSimulationRow[];
   activeDiscountPct: number;
   selectedRetailerLabel: string;
-  selectedSkuId: string;
-  onSelectSkuId: (skuId: string) => void;
+  selectedSkuKey: string;
+  onSelectSkuKey: (skuId: string) => void;
 }
 
 export function SkuTable({
   rows,
   activeDiscountPct,
   selectedRetailerLabel,
-  selectedSkuId,
-  onSelectSkuId,
+  selectedSkuKey,
+  onSelectSkuKey,
 }: SkuTableProps) {
   // Local filter + sorting state (equivalent to Excel AutoFilter + column sort)
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -285,15 +286,15 @@ export function SkuTable({
             ) : (
               sortedRows.map((row) => {
                 const isMarginNegative = row.promoMarginPctBeforeSpend < 0;
-                const isSelected = row.id === selectedSkuId;
+                const isSelected = skuRowKey(row) === selectedSkuKey;
                 return (
                   <tr
-                    key={row.id}
-                    onClick={() => onSelectSkuId(row.id)}
+                    key={skuRowKey(row)}
+                    onClick={() => onSelectSkuKey(skuRowKey(row))}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        onSelectSkuId(row.id);
+                        onSelectSkuKey(skuRowKey(row));
                       }
                     }}
                     tabIndex={0}

@@ -17,7 +17,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
-import { type SKU } from '../data/skus.ts';
+import { skuRowKey, type SKU } from '../data/skus.ts';
 import {
   buildScenariosCsv,
   CONSTRAINT_PRESETS,
@@ -115,6 +115,7 @@ export function ScenarioPlannerTab({
       promoMarginPct: currentSummary.promoMarginPct,
       netIncrementalProfit: currentSummary.netIncrementalProfit,
       roiPct: currentSummary.roiPct,
+      totalRoiPct: currentSummary.totalRoiPct,
     });
     setScenarioName('');
     flashNotice('Saved current run');
@@ -137,6 +138,7 @@ export function ScenarioPlannerTab({
       promoMarginPct: optimizedSummary.promoMarginPct,
       netIncrementalProfit: optimizedSummary.netIncrementalProfit,
       roiPct: optimizedSummary.roiPct,
+      totalRoiPct: optimizedSummary.totalRoiPct,
     });
     flashNotice('Saved optimized mix');
   };
@@ -157,6 +159,7 @@ export function ScenarioPlannerTab({
       promoMarginPct: currentSummary.promoMarginPct,
       netIncrementalProfit: currentSummary.netIncrementalProfit,
       roiPct: currentSummary.roiPct,
+      totalRoiPct: currentSummary.totalRoiPct,
     };
     const liveOptimized: SavedScenario = {
       id: 'live-optimized',
@@ -173,6 +176,7 @@ export function ScenarioPlannerTab({
       promoMarginPct: optimizedSummary.promoMarginPct,
       netIncrementalProfit: optimizedSummary.netIncrementalProfit,
       roiPct: optimizedSummary.roiPct,
+      totalRoiPct: optimizedSummary.totalRoiPct,
     };
     const allRows = [liveCurrent, liveOptimized, ...savedScenarios];
     downloadCsvFile(
@@ -453,19 +457,19 @@ export function ScenarioPlannerTab({
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-          <div className="text-xs font-medium text-slate-400">Optimized Promo ROI</div>
+          <div className="text-xs font-medium text-slate-400">Optimized ROI on Total Cost</div>
           <div
             className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
-              optimizedSummary.roiPct === null
+              optimizedSummary.totalRoiPct === null
                 ? 'text-slate-300'
-                : optimizedSummary.roiPct >= 0
+                : optimizedSummary.totalRoiPct >= 0
                   ? 'text-emerald-400'
                   : 'text-rose-400'
             }`}
           >
-            {optimizedSummary.roiPct === null
+            {optimizedSummary.totalRoiPct === null
               ? 'N/A'
-              : formatSignedPercent(optimizedSummary.roiPct, 1)}
+              : formatSignedPercent(optimizedSummary.totalRoiPct, 1)}
           </div>
           <div className="mt-1.5 text-xs font-mono tabular-nums text-slate-400">
             <span>Spend {formatCurrency(optimizedSummary.tradeSpend)}</span>
@@ -543,7 +547,7 @@ export function ScenarioPlannerTab({
 
                 return (
                   <tr
-                    key={res.sku.id}
+                    key={skuRowKey(res.sku)}
                     className="hover:bg-slate-800/40 transition-colors"
                   >
                     <td className="py-3 px-4 whitespace-nowrap">
@@ -694,7 +698,7 @@ export function ScenarioPlannerTab({
                   Net Profit
                 </th>
                 <th className="py-3 px-4 text-right font-medium whitespace-nowrap">
-                  ROI %
+                  ROI on Total Cost
                 </th>
                 <th className="py-3 px-4 text-right font-medium whitespace-nowrap">
                   Actions
@@ -763,14 +767,16 @@ export function ScenarioPlannerTab({
                       </td>
                       <td
                         className={`py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap ${
-                          sc.roiPct === null
+                          sc.totalRoiPct == null
                             ? 'text-slate-400'
-                            : sc.roiPct >= 0
+                            : sc.totalRoiPct >= 0
                               ? 'text-emerald-400'
                               : 'text-rose-400'
                         }`}
                       >
-                        {sc.roiPct === null ? 'N/A' : formatSignedPercent(sc.roiPct, 1)}
+                        {sc.totalRoiPct == null
+                          ? 'N/A'
+                          : formatSignedPercent(sc.totalRoiPct, 1)}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">

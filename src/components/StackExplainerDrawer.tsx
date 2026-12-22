@@ -39,7 +39,7 @@ const ARCHITECTURE_LAYERS = [
     role: 'CSV Upload & Auto-Cleaner',
     analogy: 'Like Power Query or a pandas data-cleaning script.',
     detail:
-      'Enforces the required CSV column headers, strips `$`, commas, `%`, and blank rows, deduplicates SKU IDs, and flags bad rows before loading into the simulator.',
+      'Enforces the required CSV column headers, strips `$`, commas, `%`, and blank rows, replaces repeated SKU + retailer rows with the latest one, and flags bad or suspicious rows before loading into the simulator.',
   },
   {
     icon: Layers,

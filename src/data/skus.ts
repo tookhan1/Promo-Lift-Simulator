@@ -20,7 +20,7 @@ export type Retailer = string;
 export const RETAILERS: readonly Retailer[] = ['Walmart', 'Target', 'Kroger'];
 
 export interface SKU {
-  /** Unique identifier — equivalent to a primary key / SKU code in SQL */
+  /** SKU / UPC code, kept as text. Unique only together with `retailer` (see `skuRowKey`) */
   id: string;
   /** Human-readable product name */
   name: string;
@@ -44,6 +44,14 @@ export interface SKU {
    *   units lift by 0.15 * 3.6 = +54% (1.54x baseline units).
    */
   liftMultiplier: number;
+}
+
+/**
+ * Unique key for one row of data. The same SKU can be sold at several retailers,
+ * so `id` alone is not unique (like a two-column key in an Excel lookup).
+ */
+export function skuRowKey(sku: Pick<SKU, 'id' | 'retailer'>): string {
+  return `${sku.id.toUpperCase()}|${sku.retailer.toUpperCase()}`;
 }
 
 /**

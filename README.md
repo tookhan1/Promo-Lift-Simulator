@@ -26,8 +26,8 @@ CPG analysts typically run promo what-if scenarios across static Excel tabs that
 - **Interactive Promo Modeling:** Adjust **Promo Discount % (0%–40%)** and **Fixed Trade Spend ($)** to recalculate Incremental Units, Gross Revenue, Promo Margin %, Net Incremental Profit, and ROI in real time.
 - **One-Click Scenario Presets:** Instantly switch between **EDLP Baseline**, **Balanced Promo**, **Aggressive Q4**, and **Deep Discount Clearance**.
 - **Retailer Revenue Comparison & Cross-Filtering:** Grouped bar chart comparing Baseline vs. Promo Revenue across accounts; click any retailer bar group to slice KPIs, the profit bridge, and the SKU table.
-- **Price Elasticity & Margin Curve:** Evaluates any SKU from 0% to 40% discount with a live break-even discount callout, hover readout, and an interactive **`i`** explainer popover covering elasticity theory, benchmarks, and formulas.
-- **Client CSV Upload & Auto-Cleaning:** Strict-header `.csv` ingestion pipeline (with downloadable template) that strips Excel BOMs, `$`, commas, `%`, trailing `x`, blank rows, casing inconsistencies, and duplicate SKU IDs—displaying a clear row-level validation report before loading data.
+- **Price Elasticity & Margin Curve:** Evaluates any SKU from 0% to 40% discount with live break-even (vs no promo) and zero-margin discount callouts, hover readout, and an interactive **`i`** explainer popover covering elasticity theory, benchmarks, and formulas.
+- **Client CSV Upload & Auto-Cleaning:** Strict-header `.csv` ingestion pipeline (with downloadable template) that strips Excel BOMs, `$`, thousands commas, `%`, trailing `x`, blank rows, and casing inconsistencies. It shows which rows were skipped, replaced, or look suspicious before loading data.
 - **Excel-Ready CSV Export:** Downloads a clean, standardized, date-stamped report (e.g., `CPG_Promo_Simulator_All_Retailers_15Pct_Discount_3000_Trade_Spend_2026-12-20.csv`) containing both a KPI summary block and raw numeric SKU rows ready for Excel formulas.
 - **PowerPoint Executive Deck Export (`.pptx`):** Generates a 5-slide widescreen executive summary deck client-side via `pptxgenjs`—complete with cover snapshot, KPI cards, profit bridge, deterministic takeaways, native editable PowerPoint bar & elasticity line charts, and SKU breakdown table.
 - **Multi-SKU Optimization Solver & Scenario Comparison:** Dedicated **Optimizer & Scenarios** tab that solves for the profit-maximizing discount % per SKU under configurable Margin Floor %, Max Discount Cap %, and Trade Spend Budget Cap constraints (with one-click presets), compares Uniform vs. Optimized results, and saves multiple runs locally for side-by-side comparison and CSV export.
@@ -50,7 +50,7 @@ Your file must include these **8 required column headers** (column order does no
 
 | Header | Required | Description | Accepted Example |
 | --- | --- | --- | --- |
-| `sku_id` | Yes | Unique product code (duplicates keep latest row) | `SKU-401` |
+| `sku_id` | Yes | Product code, kept as text. The same code can appear once per retailer | `SKU-401` |
 | `sku_name` | Yes | Product display name | `Sparkling Citrus 12pk` |
 | `category` | Yes | Product category | `Beverages` |
 | `retailer` | Yes | Retail account name (any retailer is supported) | `Walmart` |
@@ -62,10 +62,12 @@ Your file must include these **8 required column headers** (column order does no
 
 ### Automatic Data Cleaning
 - Strips Excel BOM characters, blank trailing rows, and extra spaces.
-- Removes `$`, commas (`,`), `%`, and trailing `x` from numeric columns.
-- Standardizes ALL-CAPS or all-lowercase category and retailer labels.
-- Deduplicates repeated `sku_id` rows (keeping the latest row).
-- Flags invalid rows with exact Excel row numbers before loading them.
+- Removes `$`, thousands commas, `%`, and trailing `x` from numeric columns.
+- Standardizes ALL-CAPS or all-lowercase category and retailer labels (short names such as HEB and CVS stay in capitals).
+- Replaces a row only when both `sku_id` and `retailer` repeat, keeps the latest one, and lists each replacement.
+- Skips invalid rows with exact Excel row numbers, including decimal commas (`6,49`) and codes Excel has shortened (`1.23457E+11`).
+- Stops on an unclosed quotation mark or a semicolon/tab-separated file instead of losing rows.
+- Loads but flags suspicious values, such as unit cost at or above base price, or a lift multiplier above 10.
 
 All uploaded files stay inside your browser tab—nothing is uploaded to an external server or database.
 
@@ -79,7 +81,14 @@ Lift %       = (Promo Discount % / 100) × Elasticity Multiplier
 Promo Units  = ROUND(Baseline Weekly Units × (1 + Lift %), 0)
 Promo Price  = Base Price × (1 - Promo Discount % / 100)
 Gross Profit = Promo Units × (Promo Price - Unit Cost)
-Net ROI %    = (Incremental Gross Profit - Trade Spend) ÷ Trade Spend
+Net Profit   = Incremental Gross Profit - Trade Spend
+Markdown     = Promo Units × (Base Price - Promo Price)
+
+ROI on Total Promo Cost % = Net Profit ÷ (Markdown + Trade Spend)
+ROI on Fixed Spend Only % = Net Profit ÷ Trade Spend
+
+Zero-Margin Discount %          = (Base Price - Unit Cost) ÷ Base Price
+Break-Even Discount vs No Promo = Zero-Margin Discount - 1 ÷ Elasticity Multiplier
 ```
 
 ---

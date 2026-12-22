@@ -117,7 +117,10 @@ export interface SavedScenario {
   promoRevenue: number;
   promoMarginPct: number;
   netIncrementalProfit: number;
+  /** ROI on fixed trade spend only */
   roiPct: number | null;
+  /** ROI on markdown + fixed spend. Missing on scenarios saved by older versions */
+  totalRoiPct?: number | null;
 }
 
 /**
@@ -266,7 +269,8 @@ export function buildScenariosCsv(scenarios: SavedScenario[]): string {
     'Promo Revenue (USD)',
     'Promo Margin %',
     'Net Incremental Profit (USD)',
-    'ROI %',
+    'ROI on Total Promo Cost %',
+    'ROI on Fixed Spend Only %',
   ]
     .map(escape)
     .join(',');
@@ -284,6 +288,7 @@ export function buildScenariosCsv(scenarios: SavedScenario[]): string {
       sc.promoRevenue.toFixed(2),
       sc.promoMarginPct.toFixed(2),
       sc.netIncrementalProfit.toFixed(2),
+      sc.totalRoiPct == null ? 'N/A' : sc.totalRoiPct.toFixed(2),
       sc.roiPct === null ? 'N/A' : sc.roiPct.toFixed(2),
     ]
       .map(escape)

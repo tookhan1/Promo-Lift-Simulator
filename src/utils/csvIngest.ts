@@ -8,10 +8,10 @@
  *       1. Parse raw CSV text (handles quoted commas like "Chips, Sea Salt")
  *       2. Validate strict required column headers
  *       3. Clean formatting quirks ("$6.49", "4,200", "15%", blank rows, dupes)
- *       4. Report every fix and skipped row clearly before loading the data
+ *       4. Report every fix, skipped, replaced and suspicious row before loading
  */
 
-import { type SKU } from '../data/skus.ts';
+import { skuRowKey, type SKU } from '../data/skus.ts';
 
 /** Strict required header columns (order does not matter; casing/spaces are trimmed) */
 export const REQUIRED_CSV_HEADERS = [
@@ -34,23 +34,37 @@ export interface CsvImportReport {
   fatalErrors: string[];
   /** Row-level warnings (rows skipped because of invalid values) */
   rowWarnings: string[];
+  /** Rows replaced by a later row with the same sku_id + retailer */
+  replacedRows: string[];
+  /** Rows that were loaded but contain a value worth double-checking */
+  valueWarnings: string[];
   /** Human-readable log of automatic data-cleaning steps applied */
   cleaningActions: string[];
   /** Original non-empty data row count seen before skipping/deduplicating */
   totalRowsRead: number;
 }
 
+/** Lift multipliers above this are far outside typical CPG values (roughly 1 to 5) */
+const MAX_TYPICAL_LIFT = 10;
+
 /**
  * RFC 4180 CSV parser supporting quoted fields, escaped quotes (""),
  * CRLF/LF line endings, and commas inside quoted values.
+ * A quote only opens a quoted value at the start of a cell, so an inch mark
+ * inside a name (Pizza 12" Cheese) stays as plain text.
+ * `unclosedQuoteRow` is the row where a quote was opened but never closed.
  */
-function parseCsvMatrix(rawText: string): string[][] {
+function parseCsvMatrix(rawText: string): {
+  rows: string[][];
+  unclosedQuoteRow: number | null;
+} {
   // Strip UTF-8 BOM often added by Microsoft Excel exports
   const text = rawText.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
   let currentRow: string[] = [];
   let currentCell = '';
   let inQuotes = false;
+  let quoteOpenedAtRow = 0;
 
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
@@ -68,8 +82,10 @@ function parseCsvMatrix(rawText: string): string[][] {
       continue;
     }
 
-    if (ch === '"') {
+    if (ch === '"' && currentCell.trim().length === 0) {
       inQuotes = true;
+      quoteOpenedAtRow = rows.length + 1;
+      currentCell = '';
     } else if (ch === ',') {
       currentRow.push(currentCell);
       currentCell = '';
@@ -95,7 +111,7 @@ function parseCsvMatrix(rawText: string): string[][] {
     rows.push(currentRow);
   }
 
-  return rows;
+  return { rows, unclosedQuoteRow: inQuotes ? quoteOpenedAtRow : null };
 }
 
 /** Normalizes column header names: trims whitespace and lowercases */
@@ -106,15 +122,27 @@ function normalizeHeader(header: string): string {
 /**
  * Cleans numeric strings copied from Excel (e.g., "$6.49", "4,200", "15%", "3.2x")
  * and returns both the parsed number and whether formatting symbols were stripped.
+ * Commas are only accepted as thousands separators. "6,49" is rejected (NaN) rather
+ * than silently becoming 649.
  */
 function parseCleanNumber(raw: string): { value: number; wasCleaned: boolean } {
   const trimmed = raw.trim();
   const hasFormatting = /[$,%\s]|\bx$/i.test(trimmed);
-  const cleaned = trimmed.replace(/[$,%\s]/g, '').replace(/x$/i, '');
-  if (cleaned.length === 0) {
+  const cleaned = trimmed.replace(/[$%\s]/g, '').replace(/x$/i, '');
+  const hasBadComma =
+    cleaned.includes(',') && !/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(cleaned);
+  if (cleaned.length === 0 || hasBadComma) {
     return { value: Number.NaN, wasCleaned: false };
   }
-  return { value: Number(cleaned), wasCleaned: hasFormatting };
+  return { value: Number(cleaned.replace(/,/g, '')), wasCleaned: hasFormatting };
+}
+
+/** Explains a rejected number, pointing out decimal commas when that is the cause */
+function describeBadNumber(column: string, raw: string, rule: string): string {
+  const value = raw.trim();
+  if (value.length === 0) return `${column} is blank. It ${rule}.`;
+  const hint = value.includes(',') ? ' Use a dot for decimals, such as 6.49.' : '';
+  return `${column} "${value}" is not usable. It ${rule}.${hint}`;
 }
 
 /** Cleans uniform ALL CAPS or all lowercase labels (e.g. "walmart" -> "Walmart") */
@@ -129,9 +157,20 @@ function normalizeLabel(raw: string): { value: string; wasCleaned: boolean } {
 
   const titleCased = collapsed
     .toLowerCase()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+    .replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (_m, before: string, letter: string) =>
+      before + letter.toUpperCase()
+    );
 
   return { value: titleCased, wasCleaned: titleCased !== raw };
+}
+
+/** Like normalizeLabel, but keeps short all-caps retailer names such as HEB or CVS */
+function normalizeRetailer(raw: string): { value: string; wasCleaned: boolean } {
+  const trimmed = raw.trim();
+  if (/^[A-Z&-]{2,5}$/.test(trimmed) && trimmed.replace(/[^A-Z]/g, '').length <= 4) {
+    return { value: trimmed, wasCleaned: trimmed !== raw };
+  }
+  return normalizeLabel(raw);
 }
 
 /**
@@ -139,17 +178,61 @@ function normalizeLabel(raw: string): { value: string; wasCleaned: boolean } {
  * a client-uploaded CSV string into simulator-ready `SKU[]` objects.
  */
 export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
-  const matrix = parseCsvMatrix(rawCsv);
+  const { rows: matrix, unclosedQuoteRow } = parseCsvMatrix(rawCsv);
   const fatalErrors: string[] = [];
   const rowWarnings: string[] = [];
+  const replacedRows: string[] = [];
+  const valueWarnings: string[] = [];
   const cleaningActions: string[] = [];
 
   if (matrix.length === 0 || matrix[0].every((c) => c.trim().length === 0)) {
     return {
       skus: [],
       fatalErrors: ['The uploaded CSV file is empty. Please upload a file with a header row and at least one SKU row.'],
-      rowWarnings: [],
-      cleaningActions: [],
+      rowWarnings,
+      replacedRows,
+      valueWarnings,
+      cleaningActions,
+      totalRowsRead: 0,
+    };
+  }
+
+  // An unclosed quote swallows every row after it, so stop instead of losing data
+  if (unclosedQuoteRow !== null) {
+    fatalErrors.push(
+      `Row ${unclosedQuoteRow} opens a quotation mark (") that is never closed, so the rows after it cannot be read. Fix or remove that quotation mark and upload again.`
+    );
+    return {
+      skus: [],
+      fatalErrors,
+      rowWarnings,
+      replacedRows,
+      valueWarnings,
+      cleaningActions,
+      totalRowsRead: 0,
+    };
+  }
+
+  // One wide header cell containing ; or tabs means the file is not comma-separated
+  const wrongSeparator =
+    matrix[0].length === 1
+      ? matrix[0][0].includes(';')
+        ? 'semicolons'
+        : matrix[0][0].includes('\t')
+          ? 'tabs'
+          : null
+      : null;
+  if (wrongSeparator) {
+    fatalErrors.push(
+      `This file is separated by ${wrongSeparator}, not commas. In Excel, use Save As and choose "CSV UTF-8 (Comma delimited)", then upload again.`
+    );
+    return {
+      skus: [],
+      fatalErrors,
+      rowWarnings,
+      replacedRows,
+      valueWarnings,
+      cleaningActions,
       totalRowsRead: 0,
     };
   }
@@ -183,6 +266,8 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
       skus: [],
       fatalErrors,
       rowWarnings,
+      replacedRows,
+      valueWarnings,
       cleaningActions,
       totalRowsRead: 0,
     };
@@ -197,11 +282,13 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
   let numericCellsCleaned = 0;
   let labelsNormalized = 0;
   let defaultDiscountCount = 0;
-  let duplicateIdsReplaced = 0;
   let totalRowsRead = 0;
 
-  // Use a Map keyed by uppercase SKU ID so duplicate IDs cleanly keep the latest row
-  const skuById = new Map<string, SKU>();
+  // Keyed by sku_id + retailer, so one SKU sold at several retailers keeps every row.
+  // Only a repeat of the same pair is a duplicate, and then the latest row wins.
+  const loadedByKey = new Map<string, { sku: SKU; rowNumber: number }>();
+  // First spelling seen for each retailer, so "heb" and "HEB" stay one account
+  const retailerSpelling = new Map<string, string>();
 
   for (let i = 1; i < matrix.length; i += 1) {
     const rawRow = matrix[i];
@@ -218,7 +305,9 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
     const id = getCell(rawRow, 'sku_id').trim();
     const name = getCell(rawRow, 'sku_name').trim().replace(/\s+/g, ' ');
     const catClean = normalizeLabel(getCell(rawRow, 'category'));
-    const retClean = normalizeLabel(getCell(rawRow, 'retailer'));
+    const retClean = normalizeRetailer(getCell(rawRow, 'retailer'));
+    const retailerLookup = retClean.value.toLowerCase();
+    const retailer = retailerSpelling.get(retailerLookup) ?? retClean.value;
 
     if (catClean.wasCleaned) labelsNormalized += 1;
     if (retClean.wasCleaned) labelsNormalized += 1;
@@ -226,6 +315,13 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
     if (!id || !name || !catClean.value || !retClean.value) {
       rowWarnings.push(
         `Row ${excelRowNumber} skipped: sku_id, sku_name, category, and retailer must all be non-empty.`
+      );
+      continue;
+    }
+
+    if (/^\d+(\.\d+)?E\+?\d+$/i.test(id)) {
+      rowWarnings.push(
+        `Row ${excelRowNumber} skipped: sku_id "${id}" was shortened by Excel, so the real code is lost. Format that column as Text in Excel, re-enter the codes, and export again.`
       );
       continue;
     }
@@ -244,25 +340,25 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
       !Number.isFinite(basePriceParsed.value) ||
       basePriceParsed.value <= 0
     ) {
-      rowWarnings.push(`Row ${excelRowNumber} (${id}) skipped: base_price must be a number greater than 0.`);
+      rowWarnings.push(`Row ${excelRowNumber} (${id}) skipped: ${describeBadNumber('base_price', getCell(rawRow, 'base_price'), 'must be a number greater than 0')}`);
       continue;
     }
 
     if (!Number.isFinite(unitCostParsed.value) || unitCostParsed.value < 0) {
-      rowWarnings.push(`Row ${excelRowNumber} (${id}) skipped: unit_cost must be 0 or greater.`);
+      rowWarnings.push(`Row ${excelRowNumber} (${id}) skipped: ${describeBadNumber('unit_cost', getCell(rawRow, 'unit_cost'), 'must be 0 or greater')}`);
       continue;
     }
 
     if (!Number.isFinite(unitsParsed.value) || unitsParsed.value < 0) {
       rowWarnings.push(
-        `Row ${excelRowNumber} (${id}) skipped: baseline_weekly_units must be 0 or greater.`
+        `Row ${excelRowNumber} (${id}) skipped: ${describeBadNumber('baseline_weekly_units', getCell(rawRow, 'baseline_weekly_units'), 'must be 0 or greater')}`
       );
       continue;
     }
 
     if (!Number.isFinite(liftParsed.value) || liftParsed.value < 0) {
       rowWarnings.push(
-        `Row ${excelRowNumber} (${id}) skipped: lift_multiplier must be 0 or greater.`
+        `Row ${excelRowNumber} (${id}) skipped: ${describeBadNumber('lift_multiplier', getCell(rawRow, 'lift_multiplier'), 'must be 0 or greater')}`
       );
       continue;
     }
@@ -275,29 +371,58 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
       if (discParsed.wasCleaned) numericCellsCleaned += 1;
       if (Number.isFinite(discParsed.value) && discParsed.value >= 0 && discParsed.value <= 100) {
         promoDiscountPct = discParsed.value;
+        if (discParsed.value > 0 && discParsed.value < 1) {
+          valueWarnings.push(
+            `Row ${excelRowNumber} (${id}): planned_discount_pct is ${discParsed.value}%. If you meant ${Number((discParsed.value * 100).toFixed(2))}%, enter it as a whole number.`
+          );
+        }
       } else {
-        defaultDiscountCount += 1;
+        valueWarnings.push(
+          `Row ${excelRowNumber} (${id}): planned_discount_pct "${rawPlannedDiscount}" is not usable, so 15% was used.`
+        );
       }
     } else {
       defaultDiscountCount += 1;
     }
 
-    const dedupeKey = id.toUpperCase();
-    if (skuById.has(dedupeKey)) {
-      duplicateIdsReplaced += 1;
+    if (unitCostParsed.value >= basePriceParsed.value) {
+      valueWarnings.push(
+        `Row ${excelRowNumber} (${id}): unit_cost is equal to or above base_price, so this SKU loses money before any discount.`
+      );
+    }
+    if (liftParsed.value > MAX_TYPICAL_LIFT) {
+      valueWarnings.push(
+        `Row ${excelRowNumber} (${id}): lift_multiplier is ${liftParsed.value}, which is unusually high. Typical values are about 1 to 5.`
+      );
+    }
+    if (Math.round(unitsParsed.value) === 0) {
+      valueWarnings.push(
+        `Row ${excelRowNumber} (${id}): baseline_weekly_units is 0, so a promo shows no lift.`
+      );
     }
 
-    skuById.set(dedupeKey, {
+    retailerSpelling.set(retailerLookup, retailer);
+
+    const rowKey = skuRowKey({ id, retailer });
+    const earlier = loadedByKey.get(rowKey);
+    if (earlier) {
+      replacedRows.push(
+        `Row ${excelRowNumber} replaced row ${earlier.rowNumber}: ${id} at ${retailer}.`
+      );
+    }
+
+    const sku: SKU = {
       id,
       name,
       category: catClean.value,
-      retailer: retClean.value,
+      retailer,
       basePrice: Number(basePriceParsed.value.toFixed(2)),
       unitCost: Number(unitCostParsed.value.toFixed(2)),
       baselineWeeklyUnits: Math.round(unitsParsed.value),
       promoDiscountPct,
       liftMultiplier: Number(liftParsed.value.toFixed(2)),
-    });
+    };
+    loadedByKey.set(rowKey, { sku, rowNumber: excelRowNumber });
   }
 
   if (blankRowsSkipped > 0) {
@@ -320,13 +445,8 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
       `Defaulted missing planned_discount_pct to 15% on ${defaultDiscountCount} row${defaultDiscountCount === 1 ? '' : 's'}.`
     );
   }
-  if (duplicateIdsReplaced > 0) {
-    cleaningActions.push(
-      `Deduplicated ${duplicateIdsReplaced} repeated sku_id row${duplicateIdsReplaced === 1 ? '' : 's'} (kept latest entry).`
-    );
-  }
 
-  const skus = Array.from(skuById.values());
+  const skus = Array.from(loadedByKey.values(), (entry) => entry.sku);
   if (skus.length === 0) {
     fatalErrors.push('No valid SKU rows remained after validation. Fix the flagged rows and try again.');
   }
@@ -335,6 +455,8 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
     skus,
     fatalErrors,
     rowWarnings,
+    replacedRows,
+    valueWarnings,
     cleaningActions,
     totalRowsRead,
   };
