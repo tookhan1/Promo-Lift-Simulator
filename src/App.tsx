@@ -26,9 +26,11 @@ import {
 import {
   buildExportCsvFilename,
   buildSimulationCsv,
+  buildVerdict,
   calculateSkuRow,
   downloadCsvFile,
   formatCurrency,
+  formatInteger,
   formatPercent,
   formatSignedCurrency,
   formatSignedInteger,
@@ -40,10 +42,20 @@ import { exportExecutiveDeck } from './utils/exportDeck.ts';
 import { type SavedScenario } from './utils/optimizer.ts';
 import { DataImportModal } from './components/DataImportModal.tsx';
 import { MarginSensitivityChart } from './components/MarginSensitivityChart.tsx';
+import { ProfitCurve } from './components/ProfitCurve.tsx';
 import { RetailerRevenueChart } from './components/RetailerRevenueChart.tsx';
 import { ScenarioPlannerTab } from './components/ScenarioPlannerTab.tsx';
+import { ShelfTag } from './components/ShelfTag.tsx';
 import { SkuTable } from './components/SkuTable.tsx';
 import { StackExplainerDrawer } from './components/StackExplainerDrawer.tsx';
+import {
+  Button,
+  CompareTable,
+  PresetList,
+  RangeField,
+  RetailerPicker,
+  SectionHeading,
+} from './components/ui.tsx';
 
 const SCENARIOS_STORAGE_KEY = 'cpg-promo-saved-scenarios-v1';
 
@@ -72,9 +84,7 @@ export default function App() {
   const [selectedRetailer, setSelectedRetailer] = useState<'All' | Retailer>('All');
   const [selectedSkuKey, setSelectedSkuKey] = useState<string>(skuRowKey(SAMPLE_SKUS[0]));
   const [activeTab, setActiveTab] = useState<'simulator' | 'planner'>('simulator');
-  const [savedScenarios, setSavedScenarios] = useState<SavedScenario[]>(() =>
-    loadSavedScenarios()
-  );
+  const [savedScenarios, setSavedScenarios] = useState<SavedScenario[]>(() => loadSavedScenarios());
   const [showExplainer, setShowExplainer] = useState<boolean>(false);
   const [justExported, setJustExported] = useState<boolean>(false);
   const [isExportingDeck, setIsExportingDeck] = useState<boolean>(false);
@@ -83,10 +93,7 @@ export default function App() {
   // Persist saved comparison scenarios cleanly in localStorage (zero backend)
   useEffect(() => {
     try {
-      window.localStorage.setItem(
-        SCENARIOS_STORAGE_KEY,
-        JSON.stringify(savedScenarios)
-      );
+      window.localStorage.setItem(SCENARIOS_STORAGE_KEY, JSON.stringify(savedScenarios));
     } catch {
       // Ignore quota/private-mode storage errors silently
     }
@@ -112,12 +119,12 @@ export default function App() {
   // Derive unique retailers from whichever dataset is loaded (works for custom CSVs too)
   const activeRetailers = useMemo(
     () => Array.from(new Set(activeSkus.map((sku) => sku.retailer))),
-    [activeSkus]
+    [activeSkus],
   );
 
   const allSimulatedRows = useMemo(
     () => activeSkus.map((sku) => calculateSkuRow(sku, promoDiscountPct)),
-    [activeSkus, promoDiscountPct]
+    [activeSkus, promoDiscountPct],
   );
 
   // Filtered raw SKUs (passed to the Multi-SKU optimizer so it respects retailer filter)
@@ -126,7 +133,7 @@ export default function App() {
       selectedRetailer === 'All'
         ? activeSkus
         : activeSkus.filter((sku) => sku.retailer === selectedRetailer),
-    [activeSkus, selectedRetailer]
+    [activeSkus, selectedRetailer],
   );
 
   // Filtered rows feed the KPI cards, profit bridge, and SKU table
@@ -135,23 +142,31 @@ export default function App() {
       selectedRetailer === 'All'
         ? allSimulatedRows
         : allSimulatedRows.filter((row) => row.retailer === selectedRetailer),
-    [allSimulatedRows, selectedRetailer]
+    [allSimulatedRows, selectedRetailer],
   );
 
   // Always show all active retailers in the bar chart so clicking can cross-filter
   const retailerChartData = useMemo(
     () => groupByRetailer(allSimulatedRows, activeRetailers),
-    [allSimulatedRows, activeRetailers]
+    [allSimulatedRows, activeRetailers],
   );
 
   const summary = useMemo(
     () => summarizePortfolio(filteredRows, tradeSpend),
-    [filteredRows, tradeSpend]
+    [filteredRows, tradeSpend],
   );
 
   const marginDeltaPts = summary.promoMarginPct - summary.baselineMarginPct;
-  const selectedRetailerLabel =
-    selectedRetailer === 'All' ? 'All Retailers' : selectedRetailer;
+  const verdict = buildVerdict(summary, promoDiscountPct);
+
+  // The shelf tag, margin curve and deck follow the row picked in the SKU table.
+  // If the retailer filter hides that row, they move to the first row in view.
+  const selectedRow =
+    filteredRows.find((row) => skuRowKey(row) === selectedSkuKey) ??
+    filteredRows[0] ??
+    allSimulatedRows[0];
+  const visibleSkuKey = skuRowKey(selectedRow);
+  const selectedRetailerLabel = selectedRetailer === 'All' ? 'All Retailers' : selectedRetailer;
 
   const isDefaultState =
     promoDiscountPct === DEFAULT_DISCOUNT_PCT &&
@@ -162,6 +177,11 @@ export default function App() {
     setPromoDiscountPct(DEFAULT_DISCOUNT_PCT);
     setTradeSpend(DEFAULT_TRADE_SPEND);
     setSelectedRetailer('All');
+  };
+
+  const handleChangeTab = (tab: 'simulator' | 'planner') => {
+    setActiveTab(tab);
+    window.scrollTo(0, 0);
   };
 
   // Applies both slider input values at once from a saved scenario preset
@@ -195,11 +215,7 @@ export default function App() {
       discountPct: promoDiscountPct,
       tradeSpend,
     });
-    const filename = buildExportCsvFilename(
-      selectedRetailerLabel,
-      promoDiscountPct,
-      tradeSpend
-    );
+    const filename = buildExportCsvFilename(selectedRetailerLabel, promoDiscountPct, tradeSpend);
     downloadCsvFile(csv, filename);
     setJustExported(true);
   };
@@ -207,9 +223,6 @@ export default function App() {
   // Generates and downloads a 5-slide editable PowerPoint (.pptx) executive deck
   const handleExportDeck = async () => {
     if (isExportingDeck) return;
-    const selectedSku =
-      activeSkus.find((sku) => skuRowKey(sku) === selectedSkuKey) ?? activeSkus[0];
-    if (!selectedSku) return;
 
     setIsExportingDeck(true);
     try {
@@ -217,7 +230,7 @@ export default function App() {
         rows: filteredRows,
         summary,
         retailerData: retailerChartData,
-        selectedSku,
+        selectedSku: selectedRow,
         retailerLabel: selectedRetailerLabel,
         discountPct: promoDiscountPct,
         tradeSpend,
@@ -231,652 +244,390 @@ export default function App() {
 
   /* -------------------------------------------------------------------------
    * 3. RENDERED DASHBOARD
+   *    Two zones on both tabs: inputs in the left rail, results on the right.
+   *    The rail stays in view on desktop; on phones the discount slider does.
    * ------------------------------------------------------------------------- */
+  const retailerPicker = (
+    <RetailerPicker
+      retailers={activeRetailers}
+      selected={selectedRetailer}
+      onSelect={setSelectedRetailer}
+    />
+  );
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      {/* Top Bar: 3 clean single-line zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/90 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Title */}
-          <a
-            href="#overview"
-            className="text-base sm:text-lg font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
-          >
-            Promo Lift Simulator
-          </a>
+    <div className="min-h-screen bg-white font-sans text-ink">
+      <header className="bg-ink text-white lg:sticky lg:top-0 lg:z-30">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pt-2.5 lg:gap-x-10 lg:h-16 lg:px-8 lg:py-0">
+          <h1 className="text-base font-bold font-stretch-87.5% sm:text-lg">
+            Promo Lift &amp; Margin Simulator
+          </h1>
 
-          {/* Zone 2: Concise navigation links */}
-          <nav
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-400"
-            aria-label="Page sections"
+          <div
+            className="order-last flex w-full gap-6 lg:order-none lg:w-auto lg:self-stretch"
+            role="tablist"
+            aria-label="Workspace views"
           >
-            <a
-              href="#overview"
-              onClick={() => setActiveTab('simulator')}
-              className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
-            >
-              Overview
-            </a>
-            <a
-              href="#retailer-chart"
-              onClick={() => setActiveTab('simulator')}
-              className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
-            >
-              Retailer Chart
-            </a>
-            <a
-              href="#elasticity-chart"
-              onClick={() => setActiveTab('simulator')}
-              className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
-            >
-              Price Elasticity
-            </a>
-            <a
-              href="#sku-table"
-              onClick={() => setActiveTab('simulator')}
-              className="hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
-            >
-              SKU Table
-            </a>
-          </nav>
-
-          {/* Zone 3: Required "Explain This Stack" toggle switch */}
-          <div className="flex items-center shrink-0">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={showExplainer}
-              onClick={() => setShowExplainer((prev) => !prev)}
-              className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap shrink-0 rounded-lg px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              <span className="whitespace-nowrap">Explain This Stack</span>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border transition-colors duration-200 ${
-                  showExplainer
-                    ? 'bg-sky-500 border-sky-400'
-                    : 'bg-slate-800 border-slate-700'
+            {(
+              [
+                ['simulator', 'Simulator'],
+                [
+                  'planner',
+                  savedScenarios.length > 0
+                    ? `Optimizer & scenarios (${savedScenarios.length})`
+                    : 'Optimizer & scenarios',
+                ],
+              ] as const
+            ).map(([tab, label]) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab}
+                onClick={() => handleChangeTab(tab)}
+                className={`min-h-10 border-b-4 border-t-4 border-t-transparent text-[15px] transition-colors cursor-pointer ${
+                  activeTab === tab
+                    ? 'border-b-tag font-semibold'
+                    : 'border-b-transparent text-white/80 hover:text-white'
                 }`}
               >
-                <span
-                  className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform duration-200 ${
-                    showExplainer ? 'translate-x-4' : 'translate-x-0'
-                  }`}
-                />
-              </span>
-            </button>
+                {label}
+              </button>
+            ))}
           </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showExplainer}
+            onClick={() => setShowExplainer((prev) => !prev)}
+            className="ml-auto inline-flex min-h-10 items-center gap-2.5 text-sm font-medium cursor-pointer"
+          >
+            <span>
+              Explain<span className="sr-only sm:not-sr-only"> This Stack</span>
+            </span>
+            <span
+              aria-hidden="true"
+              className={`relative h-5 w-9 shrink-0 rounded-full border border-white/70 transition-colors ${
+                showExplainer ? 'bg-tag' : 'bg-transparent'
+              }`}
+            >
+              <span
+                className={`absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform ${
+                  showExplainer ? 'translate-x-4 bg-ink' : 'bg-white'
+                }`}
+              />
+            </span>
+          </button>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main
-        id="overview"
-        className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9 space-y-6"
-      >
-        {/* Concise Heading & Context */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-100 [text-wrap:balance]">
-              CPG Promo Lift &amp; Margin Simulator
-            </h1>
-            <p className="text-sm text-slate-400 mt-1.5 max-w-2xl">
-              {customDataSource ? (
-                <>
-                  Viewing uploaded file{' '}
-                  <span className="font-mono text-sky-300">{customDataSource}</span>
-                  <span className="mx-1.5 text-slate-600">·</span>
-                  <span>{activeSkus.length} SKUs</span>
-                  <span className="mx-1.5 text-slate-600">·</span>
-                  <button
-                    type="button"
-                    onClick={handleRestoreSampleData}
-                    className="text-slate-300 hover:text-white underline cursor-pointer"
-                  >
-                    Restore sample data
-                  </button>
-                </>
-              ) : (
-                <>
-                  Model weekly trade promotion depth and fixed spend across{' '}
-                  {activeSkus.length} synthetic SKUs at Walmart, Target, and Kroger.
-                  Adjust sliders or import your own CSV file to simulate custom data.
-                </>
-              )}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => setShowImportModal(true)}
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Import CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border border-sky-400/50 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 hover:text-sky-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              {justExported ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-                  <span>CSV downloaded</span>
-                </>
-              ) : (
-                <>
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Export CSV</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleExportDeck()}
-              disabled={isExportingDeck}
-              className={`inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
-                isExportingDeck
-                  ? 'border-slate-700 bg-slate-800 text-slate-400 cursor-wait'
-                  : 'border-sky-400/60 bg-sky-500 text-slate-950 hover:bg-sky-400 cursor-pointer'
-              }`}
-            >
-              {deckExported ? (
-                <>
-                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Deck downloaded</span>
-                </>
-              ) : (
-                <>
-                  <Presentation className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isExportingDeck ? 'Building deck...' : 'Export Deck (.pptx)'}</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleReset}
-              disabled={isDefaultState}
-              className={`inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                isDefaultState
-                  ? 'border-slate-800/80 text-slate-600 cursor-not-allowed'
-                  : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white cursor-pointer'
-              }`}
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Reset defaults</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Workspace View Switcher: Simulator vs Optimizer & Scenarios */}
-        <div
-          className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800"
-          role="tablist"
-          aria-label="Workspace views"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'simulator'}
-            onClick={() => setActiveTab('simulator')}
-            className={`px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'simulator'
-                ? 'bg-slate-800 text-white'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
+      {activeTab === 'planner' ? (
+        <ScenarioPlannerTab
+          skus={filteredSkus}
+          retailerLabel={selectedRetailerLabel}
+          retailerPicker={retailerPicker}
+          currentDiscountPct={promoDiscountPct}
+          currentTradeSpend={tradeSpend}
+          savedScenarios={savedScenarios}
+          onSaveScenario={(scenario) => setSavedScenarios((prev) => [scenario, ...prev])}
+          onDeleteScenario={(id) =>
+            setSavedScenarios((prev) => prev.filter((item) => item.id !== id))
+          }
+          onLoadScenario={(discountPct, spend) => {
+            setPromoDiscountPct(discountPct);
+            setTradeSpend(spend);
+            handleChangeTab('simulator');
+          }}
+          onApplyOptimalToSimulator={(avgDiscountPct, cappedSpend) => {
+            setPromoDiscountPct(avgDiscountPct);
+            setTradeSpend(cappedSpend);
+            handleChangeTab('simulator');
+          }}
+        />
+      ) : (
+        <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)]">
+          {/* "contents" on phones lets the discount slider stick for the whole page */}
+          <aside
+            aria-label="Promo inputs"
+            className="contents lg:sticky lg:top-16 lg:block lg:h-[calc(100vh-4rem)] lg:overflow-y-auto lg:bg-rail lg:pb-6 [scrollbar-width:thin]"
           >
-            Simulator
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'planner'}
-            onClick={() => setActiveTab('planner')}
-            className={`px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'planner'
-                ? 'bg-slate-800 text-white'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Optimizer &amp; Scenarios
-            {savedScenarios.length > 0 && (
-              <span className="ml-1.5 font-mono text-[11px] text-sky-400">
-                ({savedScenarios.length})
-              </span>
-            )}
-          </button>
-        </div>
-
-        {activeTab === 'planner' ? (
-          <ScenarioPlannerTab
-            skus={filteredSkus}
-            retailerLabel={selectedRetailerLabel}
-            currentDiscountPct={promoDiscountPct}
-            currentTradeSpend={tradeSpend}
-            savedScenarios={savedScenarios}
-            onSaveScenario={(scenario) =>
-              setSavedScenarios((prev) => [scenario, ...prev])
-            }
-            onDeleteScenario={(id) =>
-              setSavedScenarios((prev) => prev.filter((item) => item.id !== id))
-            }
-            onLoadScenario={(discountPct, spend) => {
-              setPromoDiscountPct(discountPct);
-              setTradeSpend(spend);
-              setActiveTab('simulator');
-            }}
-            onApplyOptimalToSimulator={(avgDiscountPct, cappedSpend) => {
-              setPromoDiscountPct(avgDiscountPct);
-              setTradeSpend(cappedSpend);
-              setActiveTab('simulator');
-            }}
-          />
-        ) : (
-          <>
-        {/* Simulation Controls Panel (Inputs: 2 Sliders + Retailer Slicer) */}
-        <section
-          aria-label="Simulation controls"
-          className="rounded-xl border border-slate-800 bg-slate-900 p-5 sm:p-6"
-        >
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-            {/* Slider 1: Promo Discount % (0% - 40%) */}
-            <div className="lg:col-span-4 space-y-2.5">
-              <div className="flex items-baseline justify-between gap-4">
-                <label
-                  htmlFor="discount-slider"
-                  className="text-sm font-medium text-slate-200"
-                >
-                  Promo Discount %
-                </label>
-                <span className="font-mono text-lg font-semibold tabular-nums text-sky-400">
-                  {promoDiscountPct}%
-                </span>
+            <div className="flex items-center justify-between gap-3 bg-rail px-5 pt-5 lg:px-6">
+              <div className="min-w-0 text-sm leading-snug">
+                <div className="truncate font-semibold" title={customDataSource ?? undefined}>
+                  {customDataSource ?? 'Sample data'}
+                </div>
+                <div className="text-steel">
+                  {activeSkus.length} {customDataSource ? '' : 'synthetic '}
+                  {activeSkus.length === 1 ? 'SKU' : 'SKUs'}
+                  {customDataSource && (
+                    <button
+                      type="button"
+                      onClick={handleRestoreSampleData}
+                      className="block text-ink underline underline-offset-2 cursor-pointer"
+                    >
+                      Use sample data
+                    </button>
+                  )}
+                </div>
               </div>
-              <input
-                id="discount-slider"
-                type="range"
-                min={0}
-                max={40}
-                step={1}
-                value={promoDiscountPct}
-                onChange={(e) => setPromoDiscountPct(Number(e.target.value))}
-                className="promo-slider"
-              />
-              <div className="flex justify-between text-[11px] font-mono text-slate-500 tabular-nums">
-                <span>0% (No promo)</span>
-                <span>20%</span>
-                <span>40%</span>
-              </div>
+              <Button onClick={() => setShowImportModal(true)}>
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                Import CSV
+              </Button>
             </div>
 
-            {/* Slider 2: Trade Spend ($) */}
-            <div className="lg:col-span-4 space-y-2.5">
-              <div className="flex items-baseline justify-between gap-4">
-                <label
-                  htmlFor="spend-slider"
-                  className="text-sm font-medium text-slate-200"
-                >
-                  Trade Spend ($)
-                </label>
-                <span className="font-mono text-lg font-semibold tabular-nums text-sky-400">
-                  {formatCurrency(tradeSpend)}
-                </span>
-              </div>
-              <input
+            <div className="bg-rail px-5 pt-4 lg:px-6">
+              <ShelfTag row={selectedRow} />
+            </div>
+
+            <div className="sticky top-0 z-20 border-b border-line bg-rail px-5 pb-3 pt-4 lg:static lg:border-0 lg:px-6 lg:pb-0">
+              <RangeField
+                id="discount-slider"
+                label="Discount"
+                value={promoDiscountPct}
+                max={40}
+                format={(value) => `${value}%`}
+                valueText={verdict}
+                onChange={setPromoDiscountPct}
+              />
+              <p className="mt-1 text-sm font-semibold lg:hidden" aria-hidden="true">
+                {formatSignedCurrency(summary.netIncrementalProfit)} a week vs no promo
+              </p>
+            </div>
+
+            <div className="space-y-5 bg-rail px-5 pb-6 pt-4 lg:px-6 lg:pb-0">
+              <RangeField
                 id="spend-slider"
-                type="range"
-                min={0}
+                label="Trade spend"
+                value={tradeSpend}
                 max={15000}
                 step={250}
-                value={tradeSpend}
-                onChange={(e) => setTradeSpend(Number(e.target.value))}
-                className="promo-slider"
+                format={(value) => formatCurrency(value)}
+                onChange={setTradeSpend}
+                help={`One fixed cost for the ${summary.skuCount} ${summary.skuCount === 1 ? 'SKU' : 'SKUs'} in view.`}
               />
-              <div className="flex justify-between text-[11px] font-mono text-slate-500 tabular-nums">
-                <span>$0</span>
-                <span>$7,500</span>
-                <span>$15,000</span>
-              </div>
-            </div>
-
-            {/* Interactive Retailer Filter Slicer */}
-            <div className="lg:col-span-4 space-y-2.5">
-              <span className="block text-sm font-medium text-slate-200">
-                Retailer Filter
-              </span>
-              {activeRetailers.length <= 4 ? (
-                <div
-                  className="grid gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800"
-                  style={{
-                    gridTemplateColumns: `repeat(${activeRetailers.length + 1}, minmax(0, 1fr))`,
-                  }}
-                  role="group"
-                  aria-label="Filter by retailer"
-                >
-                  {(['All', ...activeRetailers] as const).map((option) => {
-                    const isActive = selectedRetailer === option;
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        onClick={() => setSelectedRetailer(option)}
-                        aria-pressed={isActive}
-                        className={`py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer truncate ${
-                          isActive
-                            ? 'bg-slate-800 text-white'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {option === 'All' ? 'All' : option}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <select
-                  value={selectedRetailer}
-                  onChange={(e) => setSelectedRetailer(e.target.value)}
-                  aria-label="Filter by retailer"
-                  className="w-full h-10 px-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-100 focus:outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400 cursor-pointer"
-                >
-                  <option value="All">All Retailers ({activeRetailers.length})</option>
-                  {activeRetailers.map((retailer) => (
-                    <option key={retailer} value={retailer}>
-                      {retailer}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <p className="text-[11px] text-slate-500">
-                Trade spend applies directly to the active view ({summary.skuCount} SKUs).
-              </p>
-            </div>
-          </div>
-
-          {/* Quick-Action Scenario Presets Row */}
-          <div className="mt-5 pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
-              Quick scenarios
-            </span>
-            <div
-              className="flex flex-wrap items-center gap-2"
-              role="group"
-              aria-label="Simulation presets"
-            >
-              {SIMULATION_PRESETS.map((preset) => {
-                const isActive =
-                  promoDiscountPct === preset.discountPct &&
-                  tradeSpend === preset.tradeSpend;
-                return (
+              {retailerPicker}
+              <PresetList
+                label="Quick scenarios"
+                action={
                   <button
-                    key={preset.id}
                     type="button"
-                    onClick={() => handleApplyPreset(preset)}
-                    title={preset.summary}
-                    aria-pressed={isActive}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
-                      isActive
-                        ? 'border-sky-400/60 bg-sky-500/15 text-sky-200'
-                        : 'border-slate-700/80 bg-slate-950/60 text-slate-300 hover:bg-slate-800 hover:text-white'
-                    }`}
+                    onClick={handleReset}
+                    disabled={isDefaultState}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium underline underline-offset-2 cursor-pointer disabled:invisible"
                   >
-                    <span>{preset.label}</span>
-                    <span className="ml-1.5 font-mono text-[11px] text-slate-400 tabular-nums">
-                      {preset.discountPct}% · {formatCurrency(preset.tradeSpend)}
-                    </span>
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Reset
                   </button>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* 4 Live KPI Cards */}
-        <section
-          aria-label="Key performance indicators"
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-        >
-          {/* KPI 1: Incremental Units */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <div className="text-xs font-medium text-slate-400">Incremental Units</div>
-            <div className="mt-2 font-mono text-2xl sm:text-[26px] font-semibold tabular-nums text-slate-100">
-              {formatSignedInteger(summary.incrementalUnits)}
-            </div>
-            <div className="mt-1.5 text-xs text-slate-400 font-mono tabular-nums">
-              <span
-                className={
-                  summary.unitLiftPct > 0 ? 'text-emerald-400' : 'text-slate-400'
                 }
-              >
-                {formatSignedPercent(summary.unitLiftPct, 1)} lift
-              </span>
-              <span className="text-slate-600 mx-1.5">·</span>
-              <span>{summary.baselineUnits.toLocaleString('en-US')} base</span>
+                options={SIMULATION_PRESETS.map((preset) => ({
+                  id: preset.id,
+                  label: preset.label,
+                  title: preset.summary,
+                  detail: `${preset.discountPct}%, ${formatCurrency(preset.tradeSpend)}`,
+                  isActive:
+                    promoDiscountPct === preset.discountPct && tradeSpend === preset.tradeSpend,
+                  onSelect: () => handleApplyPreset(preset),
+                }))}
+              />
             </div>
-          </div>
+          </aside>
 
-          {/* KPI 2: Gross Revenue */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <div className="text-xs font-medium text-slate-400">Gross Revenue</div>
-            <div className="mt-2 font-mono text-2xl sm:text-[26px] font-semibold tabular-nums text-slate-100">
-              {formatCurrency(summary.promoRevenue)}
-            </div>
-            <div className="mt-1.5 text-xs text-slate-400 font-mono tabular-nums">
-              <span
-                className={
-                  summary.revenueDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                }
-              >
-                {formatSignedCurrency(summary.revenueDelta)}
-              </span>
-              <span className="text-slate-600 mx-1.5">·</span>
-              <span>vs {formatCurrency(summary.baselineRevenue)}</span>
-            </div>
-          </div>
+          <main id="overview" className="min-w-0 px-5 pb-16 pt-7 lg:px-12 lg:pt-10">
+            <div className="mx-auto max-w-[1080px] space-y-14">
+              <section aria-label="Result">
+                <div className="flex flex-col items-start justify-between gap-5 xl:flex-row">
+                  <div>
+                    <h2 className="min-h-[3.12em] max-w-[26ch] sm:min-h-[2.08em] text-[clamp(2rem,4vw,3.25rem)] font-extrabold leading-[1.04] [word-spacing:0.06em] font-stretch-75% [text-wrap:balance]">
+                      {verdict}
+                    </h2>
+                    {summary.totalRoiPct !== null && (
+                      <p className="mt-4 max-w-[62ch] text-lg leading-snug text-steel">
+                        That is a {formatPercent(summary.totalRoiPct)} return on{' '}
+                        {formatCurrency(summary.totalPromoInvestment)} of total promo cost, for{' '}
+                        {selectedRetailer === 'All' ? 'all retailers' : selectedRetailer}.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={handleExportCsv}>
+                      {justExported ? (
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Download className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      {justExported ? 'CSV exported' : 'Export CSV'}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      onClick={() => void handleExportDeck()}
+                      disabled={isExportingDeck}
+                    >
+                      {deckExported ? (
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Presentation className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      {deckExported
+                        ? 'Deck exported'
+                        : isExportingDeck
+                          ? 'Exporting deck...'
+                          : 'Export deck'}
+                    </Button>
+                  </div>
+                </div>
+              </section>
 
-          {/* KPI 3: Promo Margin % (Net of Trade Spend) */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <div className="text-xs font-medium text-slate-400">Promo Margin %</div>
-            <div
-              className={`mt-2 font-mono text-2xl sm:text-[26px] font-semibold tabular-nums ${
-                summary.promoMarginPct < 0 ? 'text-rose-400' : 'text-slate-100'
-              }`}
-            >
-              {formatPercent(summary.promoMarginPct)}
-            </div>
-            <div className="mt-1.5 text-xs text-slate-400 font-mono tabular-nums">
-              <span
-                className={
-                  marginDeltaPts >= 0 ? 'text-emerald-400' : 'text-amber-400'
-                }
-              >
-                {marginDeltaPts > 0 ? '+' : ''}
-                {marginDeltaPts.toFixed(1)} pts
-              </span>
-              <span className="text-slate-600 mx-1.5">·</span>
-              <span>{formatPercent(summary.baselineMarginPct)} base</span>
-            </div>
-          </div>
+              <ProfitCurve
+                skus={filteredSkus}
+                tradeSpend={tradeSpend}
+                discountPct={promoDiscountPct}
+                onChangeDiscount={setPromoDiscountPct}
+              />
 
-          {/* KPI 4: ROI on the full promo cost (markdown + fixed spend) */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <div className="text-xs font-medium text-slate-400">ROI on Total Promo Cost</div>
-            <div
-              className={`mt-2 font-mono text-2xl sm:text-[26px] font-semibold tabular-nums ${
-                summary.totalRoiPct === null
-                  ? 'text-slate-300'
-                  : summary.totalRoiPct >= 0
-                    ? 'text-emerald-400'
-                    : 'text-rose-400'
-              }`}
-            >
-              {summary.totalRoiPct === null
-                ? 'N/A'
-                : formatSignedPercent(summary.totalRoiPct, 1)}
-            </div>
-            <div className="mt-1.5 text-xs text-slate-400 font-mono tabular-nums">
-              {summary.roiPct === null ? (
-                <span>No fixed trade spend</span>
-              ) : (
-                <span>
-                  {formatSignedPercent(summary.roiPct, 1)} on fixed spend
-                </span>
-              )}
-            </div>
-          </div>
-        </section>
+              <section className="grid gap-x-14 gap-y-10 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+                <div>
+                  <SectionHeading title="What changes in a week" />
+                  <CompareTable
+                    beforeLabel="No promo"
+                    afterLabel={`${promoDiscountPct}% off`}
+                    rows={[
+                      {
+                        label: 'Units sold',
+                        before: formatInteger(summary.baselineUnits),
+                        after: formatInteger(summary.promoUnits),
+                        change: `${formatSignedInteger(summary.incrementalUnits)} (${formatSignedPercent(summary.unitLiftPct, 1)})`,
+                      },
+                      {
+                        label: 'Gross revenue',
+                        before: formatCurrency(summary.baselineRevenue),
+                        after: formatCurrency(summary.promoRevenue),
+                        change: formatSignedCurrency(summary.revenueDelta),
+                        tone: summary.revenueDelta >= 0 ? 'gain' : 'loss',
+                      },
+                      {
+                        label: 'Gross profit after trade spend',
+                        before: formatCurrency(summary.baselineGrossProfit),
+                        after: formatCurrency(summary.promoGrossProfitAfterSpend),
+                        change: formatSignedCurrency(summary.netIncrementalProfit),
+                        tone: summary.netIncrementalProfit >= 0 ? 'gain' : 'loss',
+                      },
+                      {
+                        label: 'Margin after trade spend',
+                        before: formatPercent(summary.baselineMarginPct),
+                        after: formatPercent(summary.promoMarginPct),
+                        change: `${marginDeltaPts > 0 ? '+' : ''}${marginDeltaPts.toFixed(1)} pts`,
+                        tone: marginDeltaPts >= 0 ? 'gain' : 'loss',
+                      },
+                    ]}
+                  />
+                </div>
 
-        {/* Chart + P&L Profit Bridge */}
-        <section
-          id="retailer-chart"
-          className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
-        >
-          <div className="lg:col-span-8">
-            <RetailerRevenueChart
-              data={retailerChartData}
-              selectedRetailer={selectedRetailer}
-              onSelectRetailer={setSelectedRetailer}
-            />
-          </div>
+                <div>
+                  <SectionHeading title="Profit bridge" />
+                  <dl className="text-[15px] tabular-nums">
+                    {(
+                      [
+                        [
+                          'Incremental gross profit',
+                          formatSignedCurrency(summary.incrementalGrossProfitBeforeSpend),
+                        ],
+                        [
+                          'Fixed trade spend',
+                          summary.tradeSpend > 0 ? `-${formatCurrency(summary.tradeSpend)}` : '$0',
+                        ],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <div key={label} className="flex justify-between gap-4 py-2">
+                        <dt>{label}</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                    <div className="flex justify-between gap-4 border-t-2 border-ink py-2 font-bold">
+                      <dt>Net incremental profit</dt>
+                      <dd className={summary.netIncrementalProfit >= 0 ? 'text-gain' : 'text-loss'}>
+                        {formatSignedCurrency(summary.netIncrementalProfit)}
+                      </dd>
+                    </div>
+                    <div className="mt-3 flex justify-between gap-4 py-1.5">
+                      <dt>ROI on total promo cost</dt>
+                      <dd className="font-semibold">
+                        {summary.totalRoiPct === null
+                          ? 'N/A'
+                          : formatSignedPercent(summary.totalRoiPct, 1)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4 py-1.5 text-steel">
+                      <dt>ROI on fixed spend only</dt>
+                      <dd>
+                        {summary.roiPct === null ? 'N/A' : formatSignedPercent(summary.roiPct, 1)}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="mt-3 text-sm leading-snug text-steel">
+                    Total promo cost is {formatCurrency(summary.totalPromoInvestment)}:{' '}
+                    {formatCurrency(summary.markdownCost)} in price discounts, already counted in
+                    the gross profit above, plus fixed trade spend.
+                  </p>
+                </div>
+              </section>
 
-          {/* Profit Bridge & Plain-English Formulas (Excel Calculation Block) */}
-          <div className="lg:col-span-4 rounded-xl border border-slate-800 bg-slate-900 p-5 sm:p-6 flex flex-col justify-between gap-5">
-            <div>
-              <h2 className="text-base font-semibold tracking-tight text-slate-100">
-                Profit Bridge ({selectedRetailerLabel})
-              </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                Weekly gross profit reconciliation after fixed trade spend.
+              <RetailerRevenueChart
+                data={retailerChartData}
+                selectedRetailer={selectedRetailer}
+                onSelectRetailer={setSelectedRetailer}
+              />
+
+              <MarginSensitivityChart
+                skus={filteredSkus}
+                selectedSkuKey={visibleSkuKey}
+                onSelectSkuKey={setSelectedSkuKey}
+                activeDiscountPct={promoDiscountPct}
+              />
+
+              <SkuTable
+                rows={filteredRows}
+                activeDiscountPct={promoDiscountPct}
+                selectedRetailerLabel={selectedRetailerLabel}
+                selectedSkuKey={visibleSkuKey}
+                onSelectSkuKey={setSelectedSkuKey}
+              />
+
+              <details className="border-t border-line pt-4 text-[15px]">
+                <summary className="w-fit font-semibold cursor-pointer">
+                  How the numbers are worked out
+                </summary>
+                <ul className="mt-3 space-y-1.5 text-steel">
+                  <li>Promo units = everyday units × (1 + discount % × elasticity)</li>
+                  <li>Gross profit = promo units × (promo price − unit cost)</li>
+                  <li>Net incremental profit = extra gross profit − fixed trade spend</li>
+                  <li>
+                    ROI on total promo cost = net incremental profit ÷ (price discounts + fixed
+                    trade spend)
+                  </li>
+                </ul>
+              </details>
+
+              <p className="text-sm text-steel">
+                {customDataSource
+                  ? 'Your file is read in this browser tab only. Nothing is uploaded.'
+                  : 'All sample data is synthetic. Everything runs in this browser tab.'}
               </p>
-
-              <dl className="mt-5 space-y-3 text-sm">
-                <div className="flex items-baseline justify-between gap-3">
-                  <dt className="text-slate-400">Baseline Gross Profit</dt>
-                  <dd className="font-mono tabular-nums text-slate-200">
-                    {formatCurrency(summary.baselineGrossProfit)}
-                  </dd>
-                </div>
-
-                <div className="flex items-baseline justify-between gap-3">
-                  <dt className="text-slate-400">Incremental Gross Profit</dt>
-                  <dd
-                    className={`font-mono tabular-nums ${
-                      summary.incrementalGrossProfitBeforeSpend >= 0
-                        ? 'text-emerald-400'
-                        : 'text-rose-400'
-                    }`}
-                  >
-                    {formatSignedCurrency(summary.incrementalGrossProfitBeforeSpend)}
-                  </dd>
-                </div>
-
-                <div className="flex items-baseline justify-between gap-3">
-                  <dt className="text-slate-400">Fixed Trade Spend</dt>
-                  <dd className="font-mono tabular-nums text-amber-400">
-                    {summary.tradeSpend > 0
-                      ? `-${formatCurrency(summary.tradeSpend)}`
-                      : '$0'}
-                  </dd>
-                </div>
-
-                <div className="pt-3 border-t border-slate-800 flex items-baseline justify-between gap-3 font-medium">
-                  <dt className="text-slate-100">Net Incremental Profit</dt>
-                  <dd
-                    className={`font-mono tabular-nums ${
-                      summary.netIncrementalProfit >= 0
-                        ? 'text-emerald-400'
-                        : 'text-rose-400'
-                    }`}
-                  >
-                    {formatSignedCurrency(summary.netIncrementalProfit)}
-                  </dd>
-                </div>
-              </dl>
-
-              <p className="mt-3 text-xs text-slate-400 leading-relaxed">
-                Total promo cost is{' '}
-                <span className="font-mono tabular-nums text-slate-300">
-                  {formatCurrency(summary.totalPromoInvestment)}
-                </span>
-                :{' '}
-                <span className="font-mono tabular-nums text-slate-300">
-                  {formatCurrency(summary.markdownCost)}
-                </span>{' '}
-                in price discounts (already counted in the gross profit above) plus fixed
-                trade spend.
-              </p>
             </div>
-
-            {/* Compact transparent formula note */}
-            <div className="pt-4 border-t border-slate-800/80 space-y-1.5 text-[11px] leading-relaxed">
-              <div className="font-medium text-slate-300">Model formulas</div>
-              <div className="font-mono text-slate-400">
-                Promo Units = Base × (1 + Disc% × LiftMult)
-              </div>
-              <div className="font-mono text-slate-400">
-                ROI = Net Incr. Profit ÷ (Discount Cost + Spend)
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Price Elasticity & Margin Curve for the selected SKU */}
-        <MarginSensitivityChart
-          skus={activeSkus}
-          selectedSkuKey={selectedSkuKey}
-          onSelectSkuKey={setSelectedSkuKey}
-          activeDiscountPct={promoDiscountPct}
-        />
-
-        {/* Detailed SKU Breakdown Table (click a row to inspect in chart above) */}
-        <SkuTable
-          rows={filteredRows}
-          activeDiscountPct={promoDiscountPct}
-          selectedRetailerLabel={selectedRetailerLabel}
-          selectedSkuKey={selectedSkuKey}
-          onSelectSkuKey={setSelectedSkuKey}
-        />
-          </>
-        )}
-      </main>
-
-      {/* Quiet Footer */}
-      <footer className="border-t border-slate-800/80 mt-8">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <span>
-            {customDataSource
-              ? `Custom CSV loaded locally (${customDataSource}). No data leaves your browser.`
-              : '100% synthetic sample dataset for Walmart, Target, and Kroger. Runs locally in your browser.'}
-          </span>
-          <button
-            type="button"
-            onClick={() => setShowExplainer(true)}
-            className="text-slate-400 hover:text-sky-400 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            How this app is structured
-          </button>
+          </main>
         </div>
-      </footer>
+      )}
 
-      {/* Client CSV Import & Auto-Cleaning Modal */}
       <DataImportModal
         isOpen={showImportModal}
         onClose={() => setShowImportModal(false)}
         onImportSkus={handleImportSkus}
-        isUsingCustomData={Boolean(customDataSource)}
+        isUsingCustomData={customDataSource !== null}
         onRestoreSampleData={handleRestoreSampleData}
       />
 
-      {/* Slide-over Educational Drawer */}
-      <StackExplainerDrawer
-        isOpen={showExplainer}
-        onClose={() => setShowExplainer(false)}
-      />
+      <StackExplainerDrawer isOpen={showExplainer} onClose={() => setShowExplainer(false)} />
     </div>
   );
 }

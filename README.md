@@ -24,8 +24,10 @@ CPG analysts typically run promo what-if scenarios across static Excel tabs that
 ## Key Features
 
 - **Interactive Promo Modeling:** Adjust **Promo Discount % (0%–40%)** and **Fixed Trade Spend ($)** to recalculate Incremental Units, Gross Revenue, Promo Margin %, Net Incremental Profit, and ROI in real time.
+- **Plain-English Verdict & Draggable Profit Curve:** The page opens with one sentence, such as "15% off earns $4,077 more a week than no promo". The curve below shows net incremental profit at every discount from 0% to 40%, where the promo beats no promo, and the best discount. Drag the handle to try another one.
+- **Live Shelf Tag:** The selected SKU appears as a shelf price tag that updates with the discount, including the saving, unit profit and break-even discount.
 - **One-Click Scenario Presets:** Instantly switch between **EDLP Baseline**, **Balanced Promo**, **Aggressive Q4**, and **Deep Discount Clearance**.
-- **Retailer Revenue Comparison & Cross-Filtering:** Grouped bar chart comparing Baseline vs. Promo Revenue across accounts; click any retailer bar group to slice KPIs, the profit bridge, and the SKU table.
+- **Retailer Revenue Comparison & Cross-Filtering:** Bar chart comparing Baseline vs. Promo Revenue across accounts; click any retailer to filter the whole page.
 - **Price Elasticity & Margin Curve:** Evaluates any SKU from 0% to 40% discount with live break-even (vs no promo) and zero-margin discount callouts, hover readout, and an interactive **`i`** explainer popover covering elasticity theory, benchmarks, and formulas.
 - **Client CSV Upload & Auto-Cleaning:** Strict-header `.csv` ingestion pipeline (with downloadable template) that strips Excel BOMs, `$`, thousands commas, `%`, trailing `x`, blank rows, and casing inconsistencies. It shows which rows were skipped, replaced, or look suspicious before loading data.
 - **Excel-Ready CSV Export:** Downloads a clean, standardized, date-stamped report (e.g., `CPG_Promo_Simulator_All_Retailers_15Pct_Discount_3000_Trade_Spend_2026-12-20.csv`) containing both a KPI summary block and raw numeric SKU rows ready for Excel formulas.
@@ -122,15 +124,21 @@ To run or customize a local copy on your computer, you only need **Node.js (LTS)
 ```text
 ├── server.ts                              # Optional Node.js / Express API route example (/api/skus)
 └── src/
-    ├── App.tsx                            # State orchestration, KPI cards, profit bridge, presets & layout
+    ├── App.tsx                            # State orchestration, inputs rail, verdict, profit bridge & layout
+    ├── index.css                          # Theme colors, font and slider styles
     ├── data/skus.ts                       # TypeScript SKU schema, synthetic dataset & scenario presets
     ├── utils/
-    │   ├── promoMath.ts                   # Pure formulas, aggregations, elasticity curve & CSV export
+    │   ├── promoMath.ts                   # Pure formulas, aggregations, profit curve, verdict & CSV export
+    │   ├── chartScale.ts                  # Round axis numbers for the charts
     │   ├── csvIngest.ts                   # Strict-header CSV parser, validator, cleaner & template builder
     │   ├── exportDeck.ts                  # Client-side 5-slide PowerPoint (.pptx) deck generator
     │   └── optimizer.ts                   # Constrained Multi-SKU optimization solver & scenario CSV export
+    ├── hooks/useElementWidth.ts           # Lets charts draw at real size on any screen
     └── components/
-        ├── RetailerRevenueChart.tsx       # Interactive grouped bar chart with cross-filtering
+        ├── ui.tsx                         # Shared buttons, sliders, presets & comparison table
+        ├── ShelfTag.tsx                   # Live shelf price tag for the selected SKU
+        ├── ProfitCurve.tsx                # Draggable profit-by-discount curve
+        ├── RetailerRevenueChart.tsx       # Interactive bar chart with cross-filtering
         ├── MarginSensitivityChart.tsx     # Price Elasticity & Margin curve with info popover
         ├── ScenarioPlannerTab.tsx         # Optimizer solver & saved scenario comparison tab
         ├── SkuTable.tsx                   # Searchable, filterable, sortable SKU breakdown table

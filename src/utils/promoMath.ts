@@ -545,4 +545,54 @@ export function buildSkuSensitivityCurve(
   return points;
 }
 
+/* ---------------------------------------------------------------------------
+ * Whole-view profit curve + plain-English verdict
+ * --------------------------------------------------------------------------- */
 
+export interface NetProfitPoint {
+  discountPct: number;
+  netIncrementalProfit: number;
+}
+
+/** Net incremental profit for the SKUs in view at every discount from 0% to `maxPct` */
+export function buildNetProfitCurve(
+  skus: SKU[],
+  tradeSpend: number,
+  maxPct = 40
+): NetProfitPoint[] {
+  return Array.from({ length: maxPct + 1 }, (_, discountPct) => ({
+    discountPct,
+    netIncrementalProfit: summarizePortfolio(
+      skus.map((sku) => calculateSkuRow(sku, discountPct)),
+      tradeSpend
+    ).netIncrementalProfit,
+  }));
+}
+
+export interface ProfitableRange {
+  fromPct: number;
+  toPct: number;
+  best: NetProfitPoint;
+}
+
+/** Discounts that beat running no promo. null when none of them do */
+export function findProfitableRange(curve: NetProfitPoint[]): ProfitableRange | null {
+  const winners = curve.filter((point) => point.netIncrementalProfit > 0);
+  if (winners.length === 0) return null;
+  return {
+    fromPct: winners[0].discountPct,
+    toPct: winners[winners.length - 1].discountPct,
+    best: winners.reduce((a, b) => (b.netIncrementalProfit > a.netIncrementalProfit ? b : a)),
+  };
+}
+
+/** One sentence that answers "is this promo worth running?" */
+export function buildVerdict(summary: PortfolioSummary, discountPct: number): string {
+  if (discountPct === 0 && summary.tradeSpend === 0) {
+    return 'No promo is running. Raise the discount to test one.';
+  }
+  const promo = `${discountPct}% off`;
+  const net = Math.round(summary.netIncrementalProfit);
+  if (net === 0) return `${promo} earns the same as no promo`;
+  return `${promo} earns ${formatCurrency(Math.abs(net))} ${net > 0 ? 'more' : 'less'} a week than no promo`;
+}

@@ -1,71 +1,98 @@
 @import "tailwindcss";
 
 /*
-  Global Theme & Typography Tokens
-  Think of this like your corporate Excel/BI style sheet:
-  - Plus Jakarta Sans for headings, labels, and readable prose
-  - IBM Plex Mono with tabular-nums so financial columns line up vertically
+  Theme tokens (like the "Colors" and "Fonts" set in an Excel workbook theme).
+  The look comes from the grocery shelf:
+  - tag yellow marks ONE thing only: the promo you are testing (the shelf tag,
+    slider handles, the point on a chart, the selected row)
+  - ink green is text, buttons and promo results; grey-green is "no promo"
+  - gain / loss are only for better / worse than no promo, always with a sign or word
 */
 @theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Archivo", ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink: #12382f;
+  --color-steel: #52686a;
+  --color-line: #cfdad7;
+  --color-rail: #e8eeec;
+  --color-baseline: #a3b5b2;
+  --color-tag: #ffd21a;
+  --color-tag-wash: #fff5c7;
+  --color-gain: #0b7a4b;
+  --color-loss: #c2201b;
+  --color-caution: #8a4b00;
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
-/* Force crisp alignment for numeric tables, KPIs, and slider readouts */
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+html {
+  scroll-padding-top: 5rem;
 }
 
-/* Custom dark-slate range slider so controls look clean in every browser */
-input[type="range"].promo-slider {
+/* One visible keyboard focus style everywhere */
+:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+header :focus-visible {
+  outline-color: var(--color-tag);
+}
+
+/* Slider: a tall touch area, a thin track filled up to the value, a tag-shaped handle.
+   --fill is set by RangeField (0% to 100%). */
+.range {
   -webkit-appearance: none;
   appearance: none;
+  display: block;
   width: 100%;
-  height: 6px;
-  border-radius: 9999px;
-  background: #1e293b; /* slate-800 */
-  outline: none;
+  height: 40px;
+  background: transparent;
   cursor: pointer;
 }
 
-input[type="range"].promo-slider:focus-visible {
-  box-shadow: 0 0 0 2px #0f172a, 0 0 0 4px #38bdf8;
+.range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    var(--color-ink) var(--fill, 0%),
+    var(--color-baseline) var(--fill, 0%)
+  );
 }
 
-input[type="range"].promo-slider::-webkit-slider-thumb {
+.range::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-baseline);
+}
+
+.range::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-ink);
+}
+
+.range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 9999px;
-  background: #38bdf8; /* sky-400 */
-  border: 2px solid #0f172a;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+  width: 20px;
+  height: 28px;
+  margin-top: -11px;
+  border-radius: 4px;
+  background: var(--color-tag);
+  border: 2px solid var(--color-ink);
 }
 
-input[type="range"].promo-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
-  background: #7dd3fc; /* sky-300 */
-}
-
-input[type="range"].promo-slider::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
-  border-radius: 9999px;
-  background: #38bdf8;
-  border: 2px solid #0f172a;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
-}
-
-input[type="range"].promo-slider::-moz-range-thumb:hover {
-  transform: scale(1.12);
-  background: #7dd3fc;
+.range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 20px;
+  height: 28px;
+  border-radius: 4px;
+  background: var(--color-tag);
+  border: 2px solid var(--color-ink);
 }
 
 @media (prefers-reduced-motion: reduce) {

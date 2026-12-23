@@ -31,7 +31,7 @@ import { downloadCsvFile, formatCurrency, formatInteger } from '../utils/promoMa
 interface DataImportModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Called with validated, cleaned SKUs when user clicks "Load into Simulator" */
+  /** Called with validated, cleaned SKUs when user clicks the load button */
   onImportSkus: (skus: SKU[], sourceFileName: string) => void;
   /** True when user is currently viewing uploaded custom CSV data */
   isUsingCustomData: boolean;
@@ -130,23 +130,23 @@ export function DataImportModal({
     >
       {/* Dimmed backdrop */}
       <div
-        className="fixed inset-0 bg-slate-950/75 backdrop-blur-[2px]"
+        className="fixed inset-0 bg-ink/60"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Modal surface */}
-      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl border border-slate-800 bg-slate-900 shadow-2xl flex flex-col">
+      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border border-line bg-white  flex flex-col">
         {/* Header */}
-        <div className="sticky top-0 z-10 bg-slate-900/95 backdrop-blur-sm px-6 py-4 border-b border-slate-800 flex items-start justify-between gap-4">
+        <div className="sticky top-0 z-10 bg-white px-6 py-4 border-b border-line flex items-start justify-between gap-4">
           <div>
             <h2
               id="import-csv-title"
-              className="text-lg font-semibold tracking-tight text-slate-100"
+              className="text-lg font-semibold tracking-tight text-ink"
             >
               Import SKU CSV
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-sm text-steel mt-1">
               Upload a SKU file to check it, clean Excel formatting, and run simulations
               locally in your browser. Use synthetic or public data only.
             </p>
@@ -155,7 +155,7 @@ export function DataImportModal({
             type="button"
             onClick={onClose}
             aria-label="Close Import CSV dialog"
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            className="p-2 rounded-lg text-steel hover:text-ink hover:bg-rail transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -180,10 +180,10 @@ export function DataImportModal({
             }}
             role="button"
             tabIndex={0}
-            className={`rounded-xl border border-dashed p-6 text-center transition-colors cursor-pointer ${
+            className={`rounded-lg border border-dashed p-6 text-center transition-colors cursor-pointer ${
               isDragging
-                ? 'border-sky-400 bg-sky-500/10'
-                : 'border-slate-700 bg-slate-950/60 hover:border-slate-500 hover:bg-slate-950'
+                ? 'border-ink bg-tag-wash'
+                : 'border-steel bg-rail/60 hover:border-ink hover:bg-rail'
             }`}
           >
             <input
@@ -194,15 +194,15 @@ export function DataImportModal({
               className="hidden"
             />
             <Upload
-              className="w-6 h-6 text-sky-400 mx-auto mb-2"
+              className="w-6 h-6 text-ink mx-auto mb-2"
               aria-hidden="true"
             />
-            <p className="text-sm font-medium text-slate-200">
+            <p className="text-base font-semibold">
               {selectedFileName
                 ? `Selected: ${selectedFileName}`
                 : 'Drop a CSV file here or click to browse'}
             </p>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-sm text-steel mt-1">
               Auto-cleans $, thousands commas, %, blank rows, and casing. If a SKU repeats at
               the same retailer, the latest row is kept. Files never leave your browser.
             </p>
@@ -213,8 +213,8 @@ export function DataImportModal({
             <div className="space-y-3" aria-live="polite">
               {/* Fatal Schema Errors */}
               {report.fatalErrors.length > 0 && (
-                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200 space-y-1.5">
-                  <div className="flex items-center gap-2 font-medium text-rose-300">
+                <div className="rounded-lg border border-loss/50 bg-loss/5 p-3.5 text-sm text-ink space-y-1.5">
+                  <div className="flex items-center gap-2 font-medium text-loss">
                     <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>Cannot import file yet</span>
                   </div>
@@ -228,10 +228,10 @@ export function DataImportModal({
 
               {/* Ready Summary */}
               {canImport && (
-                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex items-center justify-between gap-3">
+                <div className="rounded-lg border border-gain/50 bg-gain/5 p-3.5 text-sm text-ink flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <CheckCircle2
-                      className="w-4 h-4 text-emerald-400 shrink-0"
+                      className="w-4 h-4 text-gain shrink-0"
                       aria-hidden="true"
                     />
                     <span>
@@ -245,7 +245,7 @@ export function DataImportModal({
                   <button
                     type="button"
                     onClick={handleClearUpload}
-                    className="text-slate-300 hover:text-white underline cursor-pointer shrink-0"
+                    className="text-ink hover:text-ink underline cursor-pointer shrink-0"
                   >
                     Clear
                   </button>
@@ -261,10 +261,10 @@ export function DataImportModal({
                 (group) =>
                   group.items.length > 0 && (
                     <div key={group.title} className="space-y-1">
-                      <h3 className="text-xs font-medium text-amber-300">
+                      <h3 className="text-sm font-medium text-caution">
                         {group.title} ({group.items.length})
                       </h3>
-                      <ul className="text-xs text-amber-200/90 list-disc pl-5 space-y-1 max-h-28 overflow-y-auto">
+                      <ul className="text-sm text-ink list-disc pl-5 space-y-1 max-h-28 overflow-y-auto">
                         {group.items.map((item) => (
                           <li key={item}>{item}</li>
                         ))}
@@ -276,10 +276,10 @@ export function DataImportModal({
               {/* Auto-Cleaning Log */}
               {report.cleaningActions.length > 0 && (
                 <div className="space-y-1">
-                  <h3 className="text-xs font-medium text-slate-300">
+                  <h3 className="text-sm font-medium text-ink">
                     Automatic cleaning applied
                   </h3>
-                  <ul className="text-xs text-slate-400 list-disc pl-5 space-y-1">
+                  <ul className="text-sm text-steel list-disc pl-5 space-y-1">
                     {report.cleaningActions.map((action) => (
                       <li key={action}>{action}</li>
                     ))}
@@ -290,13 +290,13 @@ export function DataImportModal({
               {/* Compact Preview of Cleaned Rows */}
               {canImport && (
                 <div className="space-y-1.5">
-                  <h3 className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                  <h3 className="text-sm font-medium text-ink flex items-center gap-1.5">
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-steel" aria-hidden="true" />
                     <span>Preview (first {Math.min(report.skus.length, 5)} cleaned SKUs)</span>
                   </h3>
-                  <div className="border border-slate-800 rounded-lg overflow-x-auto bg-slate-950/50">
-                    <table className="w-full text-xs">
-                      <thead className="border-b border-slate-800 text-slate-400">
+                  <div className="border border-line rounded-lg overflow-x-auto bg-rail/60">
+                    <table className="w-full text-sm">
+                      <thead className="border-b border-line text-steel">
                         <tr>
                           <th className="text-left py-2 px-3 font-medium">SKU</th>
                           <th className="text-left py-2 px-3 font-medium">Retailer</th>
@@ -306,25 +306,25 @@ export function DataImportModal({
                           <th className="text-right py-2 px-3 font-medium">Elasticity</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800/70">
+                      <tbody className="divide-y divide-line">
                         {report.skus.slice(0, 5).map((sku) => (
                           <tr key={skuRowKey(sku)}>
-                            <td className="py-1.5 px-3 text-slate-200 whitespace-nowrap">
+                            <td className="py-1.5 px-3 text-ink whitespace-nowrap">
                               {sku.name}
                             </td>
-                            <td className="py-1.5 px-3 text-slate-400 whitespace-nowrap">
+                            <td className="py-1.5 px-3 text-steel whitespace-nowrap">
                               {sku.retailer}
                             </td>
-                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-200">
+                            <td className="py-1.5 px-3 text-right tabular-nums text-ink">
                               {formatCurrency(sku.basePrice, true)}
                             </td>
-                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-400">
+                            <td className="py-1.5 px-3 text-right tabular-nums text-steel">
                               {formatCurrency(sku.unitCost, true)}
                             </td>
-                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-300">
+                            <td className="py-1.5 px-3 text-right tabular-nums text-ink">
                               {formatInteger(sku.baselineWeeklyUnits)}
                             </td>
-                            <td className="py-1.5 px-3 text-right font-mono tabular-nums text-sky-300">
+                            <td className="py-1.5 px-3 text-right tabular-nums text-ink">
                               {sku.liftMultiplier.toFixed(1)}x
                             </td>
                           </tr>
@@ -340,39 +340,39 @@ export function DataImportModal({
           {/* Template + strict schema reference */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-300">
+              <span className="text-sm font-medium text-ink">
                 Required CSV headers ({REQUIRED_CSV_HEADERS.length} required ·{' '}
                 {OPTIONAL_CSV_HEADERS.length} optional)
               </span>
               <button
                 type="button"
                 onClick={handleDownloadTemplate}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-400 hover:text-sky-300 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-ink hover:text-ink transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Download CSV template</span>
               </button>
             </div>
 
-            <div className="border border-slate-800 rounded-lg overflow-x-auto bg-slate-950/50">
-              <table className="w-full text-xs">
-                <thead className="border-b border-slate-800 text-slate-400">
+            <div className="border border-line rounded-lg overflow-x-auto bg-rail/60">
+              <table className="w-full text-sm">
+                <thead className="border-b border-line text-steel">
                   <tr>
                     <th className="text-left font-medium py-2 px-3">Column Header</th>
                     <th className="text-left font-medium py-2 px-3">Requirement</th>
                     <th className="text-left font-medium py-2 px-3">Accepted Example</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-line">
                   {SCHEMA_HELP.map((item) => (
                     <tr key={item.col}>
-                      <td className="py-1.5 px-3 font-mono text-sky-300 whitespace-nowrap">
+                      <td className="py-1.5 px-3 font-mono text-ink whitespace-nowrap">
                         {item.col}
                       </td>
-                      <td className="py-1.5 px-3 text-slate-400 whitespace-nowrap">
+                      <td className="py-1.5 px-3 text-steel whitespace-nowrap">
                         {item.required ? 'Required' : 'Optional'}
                       </td>
-                      <td className="py-1.5 px-3 font-mono text-slate-300 whitespace-nowrap">
+                      <td className="py-1.5 px-3 font-mono text-ink whitespace-nowrap">
                         {item.example}
                       </td>
                     </tr>
@@ -384,7 +384,7 @@ export function DataImportModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="sticky bottom-0 bg-slate-900/95 backdrop-blur-sm px-6 py-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div className="sticky bottom-0 bg-white px-6 py-4 border-t border-line flex flex-wrap items-center justify-between gap-3">
           <div>
             {isUsingCustomData && (
               <button
@@ -395,7 +395,7 @@ export function DataImportModal({
                   setSelectedFileName('');
                   onClose();
                 }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-ink hover:text-ink transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Restore sample data</span>
@@ -407,7 +407,7 @@ export function DataImportModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors cursor-pointer"
+              className="px-3.5 py-2 text-sm font-medium rounded-lg border border-steel/60 text-ink hover:bg-rail hover:text-ink transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -415,13 +415,15 @@ export function DataImportModal({
               type="button"
               disabled={!canImport}
               onClick={handleConfirmImport}
-              className={`px-4 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+              className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                 canImport
-                  ? 'bg-sky-500 text-slate-950 hover:bg-sky-400 cursor-pointer'
-                  : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                  ? 'bg-ink text-white hover:bg-ink/90 cursor-pointer'
+                  : 'bg-line text-steel cursor-not-allowed'
               }`}
             >
-              Load into Simulator
+              {canImport && report
+                ? `Load ${report.skus.length} ${report.skus.length === 1 ? 'SKU' : 'SKUs'}`
+                : 'Load SKUs'}
             </button>
           </div>
         </div>
