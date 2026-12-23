@@ -451,33 +451,16 @@ export function downloadCsvFile(csvContent: string, filename: string): void {
 }
 
 /**
- * Builds a clean, standardized, client-friendly CSV filename with Title Case
- * words and the local export date in ISO format (YYYY-MM-DD) for easy sorting.
- * Example:
- *   CPG_Promo_Simulator_All_Retailers_15Pct_Discount_3000_Trade_Spend_2026-12-20.csv
+ * Builds a clean, date-stamped CSV filename for Excel.
+ * Example: CPG Promo Simulator 2026-12-20.csv
  */
-export function buildExportCsvFilename(
-  retailerLabel: string,
-  discountPct: number,
-  tradeSpend: number,
-  date: Date = new Date()
-): string {
+export function buildExportCsvFilename(date: Date = new Date()): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   const dateStamp = `${year}-${month}-${day}`;
 
-  // Title-case each word and strip characters that cause issues in file systems / URLs
-  const cleanRetailer = retailerLabel
-    .trim()
-    .split(/\s+/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join('_')
-    .replace(/[^A-Za-z0-9_]/g, '');
-
-  const spendLabel = Math.round(tradeSpend);
-
-  return `CPG_Promo_Simulator_${cleanRetailer || 'All_Retailers'}_${discountPct}Pct_Discount_${spendLabel}_Trade_Spend_${dateStamp}.csv`;
+  return `CPG Promo Simulator ${dateStamp}.csv`;
 }
 
 /* ---------------------------------------------------------------------------
