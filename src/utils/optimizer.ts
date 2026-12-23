@@ -95,6 +95,10 @@ export interface OptimizationPortfolioResult {
   weightedAvgDiscountPct: number;
   /** Net incremental profit gain: optimized (capped spend) minus current */
   netProfitGain: number;
+  /** Part of the gain that comes from better discounts */
+  discountGain: number;
+  /** Part of the gain that only comes from the budget cap lowering trade spend */
+  spendSaved: number;
   /** True when active tradeSpend exceeds constraints.budgetCap */
   exceedsBudgetCap: boolean;
   budgetOverage: number;
@@ -238,13 +242,20 @@ export function runMultiSkuOptimization(
       r.bindingConstraint === 'Below Floor @ 0%'
   ).length;
 
+  // Trade spend does not change lift in this model, so a lower cap always "saves" money.
+  // Keep that apart, so spending less is never credited to better discounts.
+  const netProfitGain =
+    optimizedSummary.netIncrementalProfit - currentSummary.netIncrementalProfit;
+  const spendSaved = currentTradeSpend - effectiveOptimizedSpend;
+
   return {
     skuResults,
     currentSummary,
     optimizedSummary,
     weightedAvgDiscountPct,
-    netProfitGain:
-      optimizedSummary.netIncrementalProfit - currentSummary.netIncrementalProfit,
+    netProfitGain,
+    discountGain: netProfitGain - spendSaved,
+    spendSaved,
     exceedsBudgetCap,
     budgetOverage,
     constrainedSkuCount,

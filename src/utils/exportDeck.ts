@@ -2,7 +2,7 @@
  * ============================================================================
  * EXECUTIVE DECK EXPORTER: src/utils/exportDeck.ts
  * ============================================================================
- * Generates a real, editable 5-slide widescreen (.pptx) PowerPoint executive
+ * Generates a real, editable 7- or 8-slide widescreen (.pptx) PowerPoint executive
  * summary deck completely client-side using `pptxgenjs` — zero server calls,
  * zero external APIs, zero API keys required.
  *
@@ -12,10 +12,26 @@
  *   3. Retailer Revenue Comparison (native editable PowerPoint clustered bar chart)
  *   4. Price Elasticity & Margin Curve (native editable PowerPoint line chart)
  *   5. SKU-Level Breakdown Table (top SKUs + totals row)
+ *   6. Optimizer: uniform discount vs. best discount per SKU
+ *   7. Quick scenarios, current run and optimized mix side by side
+ *   8. Saved scenarios (only when there are some)
+ *   Slides 6 to 8 are in deckScenarioSlides.ts, shared styling in deckTheme.ts.
  */
 
 import PptxGenJS from 'pptxgenjs';
-import { type SKU } from '../data/skus.ts';
+import { SIMULATION_PRESETS, type SKU } from '../data/skus.ts';
+import {
+  addBenchmarkSlide,
+  addOptimizerSlide,
+  addSavedScenariosSlide,
+  type PlanningSlideContext,
+} from './deckScenarioSlides.ts';
+import { addKpiCards, applyContentChrome, COLORS, FONT } from './deckTheme.ts';
+import {
+  type OptimizationConstraints,
+  runMultiSkuOptimization,
+  type SavedScenario,
+} from './optimizer.ts';
 import {
   buildSkuSensitivityCurve,
   calculateSkuRow,
@@ -31,27 +47,11 @@ import {
   type SkuSimulationRow,
 } from './promoMath.ts';
 
-/** Color palette aligned with the simulator's dark slate UI (hex without "#") */
-const COLORS = {
-  canvas: '0B1120',      // Deep slate background
-  surface: '131C2E',     // Elevated card / panel surface
-  surfaceAlt: '0F172A',  // Table alternating / header shade
-  border: '334155',      // Crisp hairline borders
-  textPrimary: 'F1F5F9', // Primary white-slate text
-  textSecondary: 'CBD5E1',
-  textMuted: '94A3B8',
-  sky: '38BDF8',         // Primary promo accent
-  emerald: '34D399',     // Positive lift / ROI
-  amber: 'FBBF24',       // Trade spend / margin shift
-  rose: 'FB7185',        // Negative profit / ROI
-  slateBar: '64748B',    // Baseline bar fill
-};
-
-const FONT = 'Calibri';
-
 export interface ExportDeckOptions {
   /** Filtered SKU rows feeding KPIs and the SKU table */
   rows: SkuSimulationRow[];
+  /** The same SKUs before the simulation, for the optimizer and scenario slides */
+  filteredSkus: SKU[];
   /** Portfolio-level KPI summary */
   summary: PortfolioSummary;
   /** All retailers grouped (matches the dashboard bar chart) */
@@ -61,6 +61,9 @@ export interface ExportDeckOptions {
   retailerLabel: string;
   discountPct: number;
   tradeSpend: number;
+  /** Limits set on the optimizer tab */
+  constraints: OptimizationConstraints;
+  savedScenarios: SavedScenario[];
   /** Null when using built-in synthetic sample data */
   customDataSource: string | null;
 }
@@ -73,92 +76,9 @@ function getLocalDateStamp(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-/** Standardized, client-friendly Title Case filename matching CSV exports */
-export function buildExportDeckFilename(
-  retailerLabel: string,
-  discountPct: number,
-  tradeSpend: number,
-  date: Date = new Date()
-): string {
-  const dateStamp = getLocalDateStamp(date);
-  const cleanRetailer = retailerLabel
-    .trim()
-    .split(/\s+/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join('_')
-    .replace(/[^A-Za-z0-9_]/g, '');
-
-  return `CPG_Promo_Simulator_Executive_Deck_${cleanRetailer || 'All_Retailers'}_${discountPct}Pct_Discount_${Math.round(tradeSpend)}_Trade_Spend_${dateStamp}.pptx`;
-}
-
-/** Adds consistent dark background, subtle header title, and quiet footer */
-function applyContentChrome(
-  slide: PptxGenJS.Slide,
-  title: string,
-  subtitle: string,
-  slideNumber: number,
-  totalSlides: number,
-  dateStamp: string
-): void {
-  slide.background = { color: COLORS.canvas };
-
-  // Slide title & concise subtitle
-  slide.addText(title, {
-    x: 0.55,
-    y: 0.34,
-    w: 8.9,
-    h: 0.42,
-    fontFace: FONT,
-    fontSize: 20,
-    bold: true,
-    color: COLORS.textPrimary,
-    margin: 0,
-  });
-
-  slide.addText(subtitle, {
-    x: 0.55,
-    y: 0.74,
-    w: 8.9,
-    h: 0.28,
-    fontFace: FONT,
-    fontSize: 10.5,
-    color: COLORS.textMuted,
-    margin: 0,
-  });
-
-  // Subtle horizontal divider under header
-  slide.addShape('rect', {
-    x: 0.55,
-    y: 1.07,
-    w: 8.9,
-    h: 0.015,
-    fill: { color: COLORS.border },
-    line: { color: COLORS.border, width: 0 },
-  });
-
-  // Quiet footer
-  slide.addText(`CPG Promo Lift & Margin Simulator  ·  Exported ${dateStamp}`, {
-    x: 0.55,
-    y: 5.26,
-    w: 7.2,
-    h: 0.24,
-    fontFace: FONT,
-    fontSize: 8.5,
-    color: COLORS.textMuted,
-    margin: 0,
-  });
-
-  slide.addText(`${slideNumber} / ${totalSlides}`, {
-    x: 8.45,
-    y: 5.26,
-    w: 1.0,
-    h: 0.24,
-    align: 'right',
-    fontFace: FONT,
-    fontSize: 8.5,
-    color: COLORS.textMuted,
-    margin: 0,
-  });
+/** Short, dated filename matching the CSV exports */
+export function buildExportDeckFilename(date: Date = new Date()): string {
+  return `CPG Promo Simulator Deck ${getLocalDateStamp(date)}.pptx`;
 }
 
 /** Deterministic executive headline derived directly from the live math */
@@ -177,27 +97,45 @@ function buildExecutiveHeadline(
   return `${discountPct}% promo on ${scope} grows revenue ${formatSignedCurrency(summary.revenueDelta)}, but ROI turns ${formatSignedPercent(summary.totalRoiPct, 1)}`;
 }
 
-/** Generates and triggers download of the 5-slide PowerPoint executive summary */
-export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<string> {
+/** One takeaway line about the optimizer, never counting lower trade spend as a gain */
+function describeOptimizer(discountGain: number, avgPct: number, discountPct: number): string {
+  const gain = Math.round(discountGain);
+  if (gain > 0) {
+    return `Optimizer: a separate discount per SKU (avg ${avgPct}%) adds ${formatCurrency(gain)} a week vs ${discountPct}% for all.`;
+  }
+  return gain < 0
+    ? `Optimizer: the limits set would cost ${formatCurrency(-gain)} a week vs ${discountPct}% for all.`
+    : `Optimizer: no better mix than ${discountPct}% for all within the limits set.`;
+}
+
+/** Builds the deck in memory. Kept apart from the download so it can be tested */
+export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
   const {
     rows,
+    filteredSkus,
     summary,
     retailerData,
     selectedSku,
     retailerLabel,
     discountPct,
     tradeSpend,
+    constraints,
+    savedScenarios,
     customDataSource,
   } = options;
 
   const dateStamp = getLocalDateStamp();
-  const totalSlides = 5;
+  const totalSlides = savedScenarios.length > 0 ? 8 : 7;
+  const activePreset = SIMULATION_PRESETS.find(
+    (preset) => preset.discountPct === discountPct && preset.tradeSpend === tradeSpend
+  );
+  const optimization = runMultiSkuOptimization(filteredSkus, discountPct, tradeSpend, constraints);
   const pptx = new PptxGenJS();
 
   pptx.layout = 'LAYOUT_16x9'; // 10" x 5.625"
   pptx.author = 'CPG Promo Lift & Margin Simulator';
   pptx.subject = `Trade Promotion Executive Summary — ${retailerLabel}`;
-  pptx.title = `CPG Promo Executive Summary (${discountPct}% Discount · ${formatCurrency(tradeSpend)} Spend)`;
+  pptx.title = `CPG Promo Simulator Deck (${dateStamp})`;
 
   /* -------------------------------------------------------------------------
    * SLIDE 1: EXECUTIVE COVER
@@ -242,7 +180,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
   });
 
   cover.addText(
-    `Scenario snapshot for ${retailerLabel} · ${discountPct}% promotional discount and ${formatCurrency(tradeSpend)} fixed trade spend`,
+    `Scenario review, price elasticity, multi-SKU optimization and benchmarks for ${retailerLabel}`,
     {
       x: 0.7,
       y: 3.28,
@@ -268,8 +206,8 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
 
   const coverMeta = [
     { label: 'Retailer Scope', value: retailerLabel },
-    { label: 'Active Discount', value: `${discountPct}%` },
-    { label: 'Fixed Trade Spend', value: formatCurrency(tradeSpend) },
+    { label: 'Active Scenario', value: activePreset?.label ?? 'Custom' },
+    { label: 'Discount / Spend', value: `${discountPct}% · ${formatCurrency(tradeSpend)}` },
     { label: 'SKUs Analyzed', value: `${summary.skuCount}` },
     { label: 'Report Date', value: dateStamp },
   ];
@@ -293,7 +231,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
       w: colW - 0.25,
       h: 0.34,
       fontFace: FONT,
-      fontSize: 12.5,
+      fontSize: 11.2,
       bold: true,
       color: COLORS.textPrimary,
       margin: 0,
@@ -301,7 +239,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
   });
 
   const dataLabel = customDataSource
-    ? `Source: Uploaded CSV (${customDataSource})`
+    ? `Source: Uploaded CSV (${customDataSource})  ·  All figures modeled locally`
     : 'Source: Synthetic sample CPG dataset (Walmart, Target, Kroger)';
   cover.addText(dataLabel, {
     x: 0.7,
@@ -364,60 +302,12 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
     },
   ];
 
-  kpiCards.forEach((card, idx) => {
-    const gap = 0.2;
-    const cardW = (8.9 - gap * 3) / 4;
-    const x = 0.55 + idx * (cardW + gap);
-
-    slide2.addShape('roundRect', {
-      x,
-      y: 1.32,
-      w: cardW,
-      h: 1.24,
-      rectRadius: 0.08,
-      fill: { color: COLORS.surface },
-      line: { color: COLORS.border, width: 0.75 },
-    });
-
-    slide2.addText(card.label, {
-      x: x + 0.16,
-      y: 1.48,
-      w: cardW - 0.32,
-      h: 0.24,
-      fontFace: FONT,
-      fontSize: 9.5,
-      color: COLORS.textMuted,
-      margin: 0,
-    });
-
-    slide2.addText(card.value, {
-      x: x + 0.16,
-      y: 1.74,
-      w: cardW - 0.32,
-      h: 0.42,
-      fontFace: FONT,
-      fontSize: 22,
-      bold: true,
-      color: card.accent,
-      margin: 0,
-    });
-
-    slide2.addText(card.sub, {
-      x: x + 0.16,
-      y: 2.2,
-      w: cardW - 0.32,
-      h: 0.26,
-      fontFace: FONT,
-      fontSize: 8.5,
-      color: COLORS.textSecondary,
-      margin: 0,
-    });
-  });
+  addKpiCards(slide2, kpiCards, 1.28, 1.22);
 
   // Left panel: Weekly Profit Bridge Table
   slide2.addText('Weekly Profit Bridge', {
     x: 0.55,
-    y: 2.82,
+    y: 2.74,
     w: 4.5,
     h: 0.3,
     fontFace: FONT,
@@ -502,7 +392,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
 
   slide2.addTable(bridgeRows, {
     x: 0.55,
-    y: 3.16,
+    y: 3.08,
     w: 4.85,
     colW: [3.4, 1.45],
     rowH: 0.36,
@@ -517,9 +407,9 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
   // Right panel: Key Takeaways (100% deterministic math)
   slide2.addShape('roundRect', {
     x: 5.65,
-    y: 2.82,
+    y: 2.74,
     w: 3.8,
-    h: 2.15,
+    h: 2.2,
     rectRadius: 0.08,
     fill: { color: COLORS.surface },
     line: { color: COLORS.border, width: 0.75 },
@@ -527,9 +417,9 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
 
   slide2.addText('Key Takeaways', {
     x: 5.86,
-    y: 2.98,
+    y: 2.88,
     w: 3.4,
-    h: 0.3,
+    h: 0.28,
     fontFace: FONT,
     fontSize: 12,
     bold: true,
@@ -550,20 +440,21 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
     summary.tradeSpend > 0
       ? `Total promo cost is ${formatCurrency(summary.totalPromoInvestment)}: ${formatCurrency(summary.markdownCost)} in discounts plus ${formatCurrency(summary.tradeSpend)} fixed spend. Fixed spend breaks even at ${formatCurrency(Math.max(0, summary.incrementalGrossProfitBeforeSpend))}.`
       : `Price discounts cost ${formatCurrency(summary.markdownCost)}. No fixed trade spend was entered.`,
+    describeOptimizer(optimization.discountGain, optimization.weightedAvgDiscountPct, discountPct),
   ];
 
   slide2.addText(
     takeaways.map((text) => ({
       text,
-      options: { bullet: true, breakLine: true, paraSpaceAfter: 8 },
+      options: { bullet: true, breakLine: true, paraSpaceAfter: 5 },
     })),
     {
       x: 5.86,
-      y: 3.34,
+      y: 3.22,
       w: 3.4,
-      h: 1.5,
+      h: 1.62,
       fontFace: FONT,
-      fontSize: 9.75,
+      fontSize: 9.1,
       color: COLORS.textSecondary,
       valign: 'top',
       margin: 0,
@@ -636,7 +527,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
         },
       },
       {
-        text: 'Base Rev',
+        text: 'Baseline Revenue',
         options: {
           bold: true,
           align: 'right',
@@ -646,7 +537,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
         },
       },
       {
-        text: 'Promo Rev',
+        text: 'Promo Revenue',
         options: {
           bold: true,
           align: 'right',
@@ -702,7 +593,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
     x: 6.18,
     y: 1.62,
     w: 3.27,
-    colW: [1.05, 0.74, 0.76, 0.72],
+    colW: [0.92, 0.82, 0.81, 0.72],
     rowH: 0.34,
     fontFace: FONT,
     fontSize: 8.5,
@@ -758,7 +649,17 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
     legendFontSize: 9.5,
     catAxisLabelColor: COLORS.textSecondary,
     catAxisLabelFontFace: FONT,
-    catAxisLabelFontSize: 9.5,
+    catAxisLabelFontSize: 9,
+    showCatAxisTitle: true,
+    catAxisTitle: 'Promo Discount %',
+    catAxisTitleColor: COLORS.textSecondary,
+    catAxisTitleFontFace: FONT,
+    catAxisTitleFontSize: 9.5,
+    showValAxisTitle: true,
+    valAxisTitle: 'Gross Margin %',
+    valAxisTitleColor: COLORS.textSecondary,
+    valAxisTitleFontFace: FONT,
+    valAxisTitleFontSize: 9.5,
     valAxisLabelColor: COLORS.textMuted,
     valAxisLabelFontFace: FONT,
     valAxisLabelFontSize: 8.5,
@@ -774,15 +675,15 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
     x: 6.82,
     y: 1.28,
     w: 2.63,
-    h: 2.45,
+    h: 2.52,
     rectRadius: 0.08,
     fill: { color: COLORS.surface },
     line: { color: COLORS.border, width: 0.75 },
   });
 
-  slide4.addText('Selected SKU Economics', {
+  slide4.addText(`At ${discountPct}% Discount`, {
     x: 7.0,
-    y: 1.44,
+    y: 1.38,
     w: 2.3,
     h: 0.26,
     fontFace: FONT,
@@ -792,32 +693,31 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
     margin: 0,
   });
 
+  const margin = currentSkuRow.promoMarginPctBeforeSpend;
   const econLines = [
-    ['Base Price', formatCurrency(selectedSku.basePrice, true), COLORS.textPrimary],
-    ['Unit Cost', formatCurrency(selectedSku.unitCost, true), COLORS.textSecondary],
-    ['Elasticity', `${selectedSku.liftMultiplier.toFixed(1)}x`, COLORS.sky],
+    ['Base price', formatCurrency(selectedSku.basePrice, true), COLORS.textSecondary],
+    ['Promo price', formatCurrency(currentSkuRow.promoPrice, true), COLORS.sky],
+    ['Unit cost', formatCurrency(selectedSku.unitCost, true), COLORS.textSecondary],
+    ['Elasticity', `${selectedSku.liftMultiplier.toFixed(1)}x`, COLORS.textPrimary],
+    ['Promo units', formatInteger(currentSkuRow.promoUnits), COLORS.textPrimary],
+    ['Gross margin %', formatPercent(margin), margin < 0 ? COLORS.rose : COLORS.emerald],
+    ['Zero-margin discount', `${zeroMarginDiscountPct.toFixed(1)}%`, COLORS.textSecondary],
     [
-      `Margin @ ${discountPct}%`,
-      formatPercent(currentSkuRow.promoMarginPctBeforeSpend),
-      currentSkuRow.promoMarginPctBeforeSpend < 0 ? COLORS.rose : COLORS.emerald,
-    ],
-    ['Zero-Margin Disc.', `${zeroMarginDiscountPct.toFixed(1)}%`, COLORS.textSecondary],
-    [
-      'Break-Even Disc.*',
+      'Break-even discount*',
       breakEvenDiscountPct === null ? 'None' : `${breakEvenDiscountPct.toFixed(1)}%`,
       COLORS.amber,
     ],
   ];
 
   econLines.forEach(([label, val, color], idx) => {
-    const y = 1.8 + idx * 0.3;
+    const y = 1.69 + idx * 0.255;
     slide4.addText(label, {
       x: 7.0,
       y,
-      w: 1.35,
-      h: 0.26,
+      w: 1.45,
+      h: 0.23,
       fontFace: FONT,
-      fontSize: 9.5,
+      fontSize: 8.8,
       color: COLORS.textMuted,
       margin: 0,
     });
@@ -825,10 +725,10 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
       x: 8.32,
       y,
       w: 0.95,
-      h: 0.26,
+      h: 0.23,
       align: 'right',
       fontFace: FONT,
-      fontSize: 10,
+      fontSize: 9.2,
       bold: true,
       color,
       margin: 0,
@@ -887,7 +787,7 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
     'SKU-Level Breakdown',
     isTruncated
       ? `Top ${maxTableRows} of ${rows.length} SKUs by promo revenue (${retailerLabel} · ${discountPct}% discount). Use CSV export for all rows.`
-      : `${rows.length} SKU${rows.length === 1 ? '' : 's'} at ${discountPct}% simulated promo discount. Margin % is before portfolio trade spend.`,
+      : `${rows.length} SKU${rows.length === 1 ? '' : 's'} at ${discountPct}% simulated promo discount. Gross Margin % is before portfolio trade spend.`,
     5,
     totalSlides,
     dateStamp
@@ -897,21 +797,21 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
     bold: true,
     fill: { color: COLORS.surfaceAlt },
     color: COLORS.textMuted,
-    fontSize: 8,
+    fontSize: 7.4,
   };
 
   const skuTableRows: PptxGenJS.TableRow[] = [
     [
       { text: 'SKU', options: headerStyle },
       { text: 'Retailer', options: headerStyle },
-      { text: 'Base', options: { ...headerStyle, align: 'right' } },
-      { text: 'Promo', options: { ...headerStyle, align: 'right' } },
-      { text: 'Cost', options: { ...headerStyle, align: 'right' } },
-      { text: 'Elast.', options: { ...headerStyle, align: 'right' } },
+      { text: 'Base Price', options: { ...headerStyle, align: 'right' } },
+      { text: 'Promo Price', options: { ...headerStyle, align: 'right' } },
+      { text: 'Unit Cost', options: { ...headerStyle, align: 'right' } },
+      { text: 'Elasticity', options: { ...headerStyle, align: 'right' } },
       { text: 'Base Units', options: { ...headerStyle, align: 'right' } },
       { text: 'Promo Units', options: { ...headerStyle, align: 'right' } },
-      { text: 'Promo Rev', options: { ...headerStyle, align: 'right' } },
-      { text: 'Margin %', options: { ...headerStyle, align: 'right' } },
+      { text: 'Promo Revenue', options: { ...headerStyle, align: 'right' } },
+      { text: 'Gross Margin %', options: { ...headerStyle, align: 'right' } },
     ],
     ...shownRows.map((row, idx) => {
       const rowFill = { color: idx % 2 === 0 ? COLORS.surface : COLORS.surfaceAlt };
@@ -991,18 +891,41 @@ export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<s
 
   slide5.addTable(skuTableRows, {
     x: 0.55,
-    y: 1.32,
+    y: 1.24,
     w: 8.9,
-    colW: [2.25, 0.85, 0.65, 0.68, 0.6, 0.58, 0.78, 0.82, 0.9, 0.79],
-    rowH: 0.34,
+    colW: [1.95, 0.78, 0.72, 0.76, 0.66, 0.67, 0.76, 0.78, 0.92, 0.9],
+    rowH: 0.3, // Keeps 10 SKUs plus totals above the footer, even with two-line names
     fontFace: FONT,
-    fontSize: 8.2,
+    fontSize: 7.9,
     border: { type: 'solid', color: COLORS.border, pt: 0.5 },
     valign: 'middle',
-    margin: [3, 4, 3, 4],
+    margin: [2, 4, 2, 4],
   });
 
-  const filename = buildExportDeckFilename(retailerLabel, discountPct, tradeSpend);
-  await pptx.writeFile({ fileName: filename });
+  /* -------------------------------------------------------------------------
+   * SLIDES 6 TO 8: OPTIMIZER, SCENARIO BENCHMARKS, SAVED SCENARIOS
+   * ------------------------------------------------------------------------- */
+  const planning: PlanningSlideContext = {
+    pptx,
+    totalSlides,
+    dateStamp,
+    filteredSkus,
+    summary,
+    retailerLabel,
+    discountPct,
+    constraints,
+    optimization,
+  };
+  addOptimizerSlide(planning);
+  addBenchmarkSlide(planning, activePreset !== undefined);
+  if (savedScenarios.length > 0) addSavedScenariosSlide(planning, savedScenarios);
+
+  return pptx;
+}
+
+/** Builds the deck and downloads it in the browser */
+export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<string> {
+  const filename = buildExportDeckFilename();
+  await buildExecutiveDeck(options).writeFile({ fileName: filename });
   return filename;
 }

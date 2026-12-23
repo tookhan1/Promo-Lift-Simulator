@@ -39,7 +39,11 @@ import {
   summarizePortfolio,
 } from './utils/promoMath.ts';
 import { exportExecutiveDeck } from './utils/exportDeck.ts';
-import { type SavedScenario } from './utils/optimizer.ts';
+import {
+  CONSTRAINT_PRESETS,
+  type OptimizationConstraints,
+  type SavedScenario,
+} from './utils/optimizer.ts';
 import { DataImportModal } from './components/DataImportModal.tsx';
 import { MarginSensitivityChart } from './components/MarginSensitivityChart.tsx';
 import { ProfitCurve } from './components/ProfitCurve.tsx';
@@ -85,6 +89,10 @@ export default function App() {
   const [selectedSkuKey, setSelectedSkuKey] = useState<string>(skuRowKey(SAMPLE_SKUS[0]));
   const [activeTab, setActiveTab] = useState<'simulator' | 'planner'>('simulator');
   const [savedScenarios, setSavedScenarios] = useState<SavedScenario[]>(() => loadSavedScenarios());
+  // Optimizer limits live here so the deck export uses the same ones as the optimizer tab
+  const [constraints, setConstraints] = useState<OptimizationConstraints>(
+    CONSTRAINT_PRESETS[0].constraints,
+  );
   const [showExplainer, setShowExplainer] = useState<boolean>(false);
   const [justExported, setJustExported] = useState<boolean>(false);
   const [isExportingDeck, setIsExportingDeck] = useState<boolean>(false);
@@ -215,12 +223,12 @@ export default function App() {
       discountPct: promoDiscountPct,
       tradeSpend,
     });
-    const filename = buildExportCsvFilename(selectedRetailerLabel, promoDiscountPct, tradeSpend);
+    const filename = buildExportCsvFilename();
     downloadCsvFile(csv, filename);
     setJustExported(true);
   };
 
-  // Generates and downloads a 5-slide editable PowerPoint (.pptx) executive deck
+  // Generates and downloads an editable PowerPoint (.pptx) executive deck
   const handleExportDeck = async () => {
     if (isExportingDeck) return;
 
@@ -228,12 +236,15 @@ export default function App() {
     try {
       await exportExecutiveDeck({
         rows: filteredRows,
+        filteredSkus,
         summary,
         retailerData: retailerChartData,
         selectedSku: selectedRow,
         retailerLabel: selectedRetailerLabel,
         discountPct: promoDiscountPct,
         tradeSpend,
+        constraints,
+        savedScenarios,
         customDataSource,
       });
       setDeckExported(true);
@@ -329,6 +340,8 @@ export default function App() {
           retailerPicker={retailerPicker}
           currentDiscountPct={promoDiscountPct}
           currentTradeSpend={tradeSpend}
+          constraints={constraints}
+          onChangeConstraints={setConstraints}
           savedScenarios={savedScenarios}
           onSaveScenario={(scenario) => setSavedScenarios((prev) => [scenario, ...prev])}
           onDeleteScenario={(id) =>

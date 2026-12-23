@@ -30,8 +30,8 @@ CPG analysts typically run promo what-if scenarios across static Excel tabs that
 - **Retailer Revenue Comparison & Cross-Filtering:** Bar chart comparing Baseline vs. Promo Revenue across accounts; click any retailer to filter the whole page.
 - **Price Elasticity & Margin Curve:** Evaluates any SKU from 0% to 40% discount with live break-even (vs no promo) and zero-margin discount callouts, hover readout, and an interactive **`i`** explainer popover covering elasticity theory, benchmarks, and formulas.
 - **Client CSV Upload & Auto-Cleaning:** Strict-header `.csv` ingestion pipeline (with downloadable template) that strips Excel BOMs, `$`, thousands commas, `%`, trailing `x`, blank rows, and casing inconsistencies. It shows which rows were skipped, replaced, or look suspicious before loading data.
-- **Excel-Ready CSV Export:** Downloads a clean, standardized, date-stamped report (e.g., `CPG_Promo_Simulator_All_Retailers_15Pct_Discount_3000_Trade_Spend_2026-12-20.csv`) containing both a KPI summary block and raw numeric SKU rows ready for Excel formulas.
-- **PowerPoint Executive Deck Export (`.pptx`):** Generates a 5-slide widescreen executive summary deck client-side via `pptxgenjs`—complete with cover snapshot, KPI cards, profit bridge, deterministic takeaways, native editable PowerPoint bar & elasticity line charts, and SKU breakdown table.
+- **Excel-Ready CSV Export:** Downloads a clean, standardized, date-stamped report (e.g., `CPG Promo Simulator 2026-12-20.csv`) containing both a KPI summary block and raw numeric SKU rows ready for Excel formulas.
+- **PowerPoint Executive Deck Export (`.pptx`):** Generates a 7-slide widescreen executive deck client-side via `pptxgenjs`: cover, KPI cards with profit bridge and takeaways, editable retailer and elasticity charts, SKU breakdown, optimizer results, and a side-by-side comparison of the quick scenarios. Saved scenarios add an eighth slide.
 - **Multi-SKU Optimization Solver & Scenario Comparison:** Dedicated **Optimizer & Scenarios** tab that solves for the profit-maximizing discount % per SKU under configurable Margin Floor %, Max Discount Cap %, and Trade Spend Budget Cap constraints (with one-click presets), compares Uniform vs. Optimized results, and saves multiple runs locally for side-by-side comparison and CSV export.
 - **Search, Filter & Sort Table:** Client-side SKU search, dynamic category dropdown, clickable column sorting, and live filtered totals.
 - **Explain This Stack Drawer:** Built-in architectural guide translating React, state, and Node.js concepts into plain-English Excel, Power BI, and Python/pandas analogies.
@@ -131,7 +131,9 @@ To run or customize a local copy on your computer, you only need **Node.js (LTS)
     │   ├── promoMath.ts                   # Pure formulas, aggregations, profit curve, verdict & CSV export
     │   ├── chartScale.ts                  # Round axis numbers for the charts
     │   ├── csvIngest.ts                   # Strict-header CSV parser, validator, cleaner & template builder
-    │   ├── exportDeck.ts                  # Client-side 5-slide PowerPoint (.pptx) deck generator
+    │   ├── exportDeck.ts                  # Client-side PowerPoint (.pptx) deck: slides 1 to 5
+    │   ├── deckScenarioSlides.ts          # Deck slides 6 to 8: optimizer, benchmarks, saved scenarios
+    │   ├── deckTheme.ts                   # Deck colors, header, footer, KPI cards and table cells
     │   └── optimizer.ts                   # Constrained Multi-SKU optimization solver & scenario CSV export
     ├── hooks/useElementWidth.ts           # Lets charts draw at real size on any screen
     └── components/

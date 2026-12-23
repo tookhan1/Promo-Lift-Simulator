@@ -46,6 +46,8 @@ interface ScenarioPlannerTabProps {
   retailerPicker: ReactNode;
   currentDiscountPct: number;
   currentTradeSpend: number;
+  constraints: OptimizationConstraints;
+  onChangeConstraints: (constraints: OptimizationConstraints) => void;
   savedScenarios: SavedScenario[];
   onSaveScenario: (scenario: SavedScenario) => void;
   onDeleteScenario: (id: string) => void;
@@ -59,16 +61,14 @@ export function ScenarioPlannerTab({
   retailerPicker,
   currentDiscountPct,
   currentTradeSpend,
+  constraints,
+  onChangeConstraints,
   savedScenarios,
   onSaveScenario,
   onDeleteScenario,
   onLoadScenario,
   onApplyOptimalToSimulator,
 }: ScenarioPlannerTabProps) {
-  // Constraint input state (default: Profit Max balanced preset)
-  const [constraints, setConstraints] = useState<OptimizationConstraints>(
-    CONSTRAINT_PRESETS[0].constraints,
-  );
   const [scenarioName, setScenarioName] = useState<string>('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
@@ -83,6 +83,7 @@ export function ScenarioPlannerTab({
     optimizedSummary,
     weightedAvgDiscountPct,
     netProfitGain,
+    spendSaved,
     exceedsBudgetCap,
     constrainedSkuCount,
   } = optimization;
@@ -182,7 +183,7 @@ export function ScenarioPlannerTab({
     const allRows = [liveCurrent, liveOptimized, ...savedScenarios];
     downloadCsvFile(
       buildScenariosCsv(allRows),
-      `CPG_Promo_Scenarios_Comparison_${todayStamp()}.csv`,
+      `CPG Promo Scenarios ${todayStamp()}.csv`,
     );
   };
 
@@ -207,10 +208,7 @@ export function ScenarioPlannerTab({
     [skuResults],
   );
 
-  // Split the gain, so spending less is never credited to better discounts.
-  // Trade spend does not change lift in this model, so a lower cap always "saves" money.
-  const spendSaved = currentSummary.tradeSpend - optimizedSummary.tradeSpend;
-  const discountGain = Math.round(netProfitGain - spendSaved);
+  const discountGain = Math.round(optimization.discountGain);
   const everySku = `${currentDiscountPct}% off everything`;
   const verdict =
     discountGain > 0
@@ -241,7 +239,7 @@ export function ScenarioPlannerTab({
           value={constraints.marginFloorPct}
           max={60}
           format={(value) => `${value}%`}
-          onChange={(marginFloorPct) => setConstraints((prev) => ({ ...prev, marginFloorPct }))}
+          onChange={(marginFloorPct) => onChangeConstraints({ ...constraints, marginFloorPct })}
         />
         <RangeField
           id="opt-discount-cap"
@@ -249,7 +247,7 @@ export function ScenarioPlannerTab({
           value={constraints.maxDiscountPct}
           max={40}
           format={(value) => `${value}%`}
-          onChange={(maxDiscountPct) => setConstraints((prev) => ({ ...prev, maxDiscountPct }))}
+          onChange={(maxDiscountPct) => onChangeConstraints({ ...constraints, maxDiscountPct })}
         />
         <RangeField
           id="opt-budget-cap"
@@ -258,7 +256,7 @@ export function ScenarioPlannerTab({
           max={15000}
           step={250}
           format={(value) => formatCurrency(value)}
-          onChange={(budgetCap) => setConstraints((prev) => ({ ...prev, budgetCap }))}
+          onChange={(budgetCap) => onChangeConstraints({ ...constraints, budgetCap })}
           help={
             exceedsBudgetCap
               ? `Your promo spends ${formatCurrency(currentTradeSpend)}. The mix is held to this cap.`
@@ -277,7 +275,7 @@ export function ScenarioPlannerTab({
               constraints.marginFloorPct === preset.constraints.marginFloorPct &&
               constraints.maxDiscountPct === preset.constraints.maxDiscountPct &&
               constraints.budgetCap === preset.constraints.budgetCap,
-            onSelect: () => setConstraints(preset.constraints),
+            onSelect: () => onChangeConstraints(preset.constraints),
           }))}
         />
       </aside>
