@@ -81,25 +81,25 @@ export function addOptimizerSlide(ctx: PlanningSlideContext): void {
         label: 'Optimized Net Profit',
         value: formatSignedCurrency(optimizedSummary.netIncrementalProfit),
         sub: `${formatSignedCurrency(discountGain)} from better discounts`,
-        accent: signColor(optimizedSummary.netIncrementalProfit, COLORS.textPrimary),
+        accent: signColor(optimizedSummary.netIncrementalProfit, COLORS.ink),
       },
       {
         label: 'Optimized Gross Revenue',
         value: formatCurrency(optimizedSummary.promoRevenue),
         sub: `${formatSignedCurrency(optimizedSummary.promoRevenue - summary.promoRevenue)} vs current`,
-        accent: COLORS.textPrimary,
+        accent: COLORS.ink,
       },
       {
         label: 'Weighted Avg Discount',
         value: `${optimization.weightedAvgDiscountPct}%`,
         sub: `Margin ${formatPercent(optimizedSummary.promoMarginPct)} · ${optimization.constrainedSkuCount} constrained`,
-        accent: COLORS.sky,
+        accent: COLORS.ink,
       },
       {
         label: 'Optimized ROI on Total Cost',
         value: formatRoi(optimizedSummary.totalRoiPct),
         sub: `Spend ${formatCurrency(optimizedSummary.tradeSpend)} / cap ${formatCurrency(constraints.budgetCap)}`,
-        accent: signColor(optimizedSummary.totalRoiPct ?? 0, COLORS.textSecondary),
+        accent: signColor(optimizedSummary.totalRoiPct ?? 0, COLORS.steel),
       },
     ],
     1.26,
@@ -116,12 +116,12 @@ export function addOptimizerSlide(ctx: PlanningSlideContext): void {
       const { text, num } = rowCells(idx);
       const margin = res.optimalRow.promoMarginPctBeforeSpend;
       return [
-        text(res.sku.name, COLORS.textPrimary),
+        text(res.sku.name, COLORS.ink),
         text(res.sku.retailer),
         num(`${res.sku.liftMultiplier.toFixed(1)}x`),
-        num(`${discountPct}%`, COLORS.textMuted),
-        num(`${res.optimalDiscountPct}%`, COLORS.sky, { bold: true }),
-        num(formatPercent(margin), margin < constraints.marginFloorPct ? COLORS.amber : COLORS.textPrimary),
+        num(`${discountPct}%`, COLORS.steel),
+        num(`${res.optimalDiscountPct}%`, COLORS.ink, { bold: true }),
+        num(formatPercent(margin), margin < constraints.marginFloorPct ? COLORS.caution : COLORS.ink),
         num(formatSignedCurrency(res.profitGainVsCurrent), signColor(Math.round(res.profitGainVsCurrent))),
         text(res.bindingConstraint),
       ];
@@ -144,7 +144,7 @@ export function addOptimizerSlide(ctx: PlanningSlideContext): void {
     addTableNote(
       slide,
       `${shown}Holding trade spend to the ${formatCurrency(constraints.budgetCap)} cap also saves ${formatCurrency(spendSaved)}. That is not a discount gain, and this model does not link spend to lift.`,
-      COLORS.amber
+      COLORS.caution
     );
   } else {
     addTableNote(
@@ -180,6 +180,11 @@ export function addBenchmarkSlide(ctx: PlanningSlideContext): void {
       ? { shortLabel: b.label.replace('Deep Discount ', '') }
       : names[b.kind]),
     discount: `${b.kind === 'optimal' ? 'Avg ' : ''}${b.discountPct}%`,
+    // The promo being tested, also when it is one of the quick scenarios
+    isTested:
+      b.kind !== 'optimal' &&
+      b.discountPct === discountPct &&
+      b.summary.tradeSpend === summary.tradeSpend,
   }));
 
   // Room past the longest bars, so their values never touch the scenario names
@@ -201,25 +206,29 @@ export function addBenchmarkSlide(ctx: PlanningSlideContext): void {
       w: 8.9,
       h: 1.8,
       barDir: 'col',
-      chartColors: [COLORS.sky],
+      chartColors: benchmarks.map((b) =>
+        b.isTested ? COLORS.tag : b.kind === 'optimal' ? COLORS.ink : COLORS.baseline
+      ),
+      catAxisLineColor: COLORS.baseline,
+      valAxisLineColor: COLORS.line,
       showLegend: false,
       catAxisLabelPos: 'low', // Keeps names clear of bars that go below zero
-      catAxisLabelColor: COLORS.textSecondary,
+      catAxisLabelColor: COLORS.steel,
       catAxisLabelFontFace: FONT,
       catAxisLabelFontSize: 8.8,
-      valAxisLabelColor: COLORS.textMuted,
+      valAxisLabelColor: COLORS.steel,
       valAxisLabelFontFace: FONT,
       valAxisLabelFontSize: 8,
       valAxisLabelFormatCode: '$#,##0;-$#,##0;$0',
       valAxisMinVal: ticks[0],
       valAxisMaxVal: ticks[ticks.length - 1],
       valAxisMajorUnit: ticks[1] - ticks[0],
-      valGridLine: { color: COLORS.border, size: 0.5 },
+      valGridLine: { color: COLORS.line, size: 0.5 },
       catGridLine: { style: 'none' },
-      chartArea: { fill: { color: COLORS.surface }, border: { color: COLORS.border, pt: 0.75 } },
-      plotArea: { fill: { color: COLORS.surface } },
+      chartArea: { fill: { color: COLORS.rail }, border: { color: COLORS.line, pt: 0.75 } },
+      plotArea: { fill: { color: COLORS.rail } },
       showValue: true,
-      dataLabelColor: COLORS.textPrimary,
+      dataLabelColor: COLORS.ink,
       dataLabelFontFace: FONT,
       dataLabelFontSize: 8,
       dataLabelFormatCode: '$#,##0;-$#,##0;$0',
@@ -233,17 +242,17 @@ export function addBenchmarkSlide(ctx: PlanningSlideContext): void {
     ),
     ...benchmarks.map((b, idx) => {
       const isOptimal = b.kind === 'optimal';
-      const { text, num } = rowCells(idx, isOptimal ? '0C2438' : undefined);
+      const { text, num } = rowCells(idx, b.isTested ? COLORS.tagWash : undefined);
       const s = b.summary;
       return [
-        text(b.label, isOptimal ? COLORS.sky : COLORS.textPrimary, { bold: b.kind !== 'quick' }),
+        text(b.label, COLORS.ink, { bold: b.isTested || isOptimal }),
         num(b.discount),
         num(formatCurrency(s.tradeSpend)),
         num(formatSignedInteger(s.incrementalUnits)),
-        num(formatCurrency(s.promoRevenue), COLORS.textPrimary),
-        num(formatPercent(s.promoMarginPct), s.promoMarginPct < 0 ? COLORS.rose : COLORS.textSecondary),
+        num(formatCurrency(s.promoRevenue), COLORS.ink),
+        num(formatPercent(s.promoMarginPct), s.promoMarginPct < 0 ? COLORS.loss : COLORS.ink),
         num(formatSignedCurrency(s.netIncrementalProfit), signColor(s.netIncrementalProfit), {
-          bold: isOptimal,
+          bold: b.isTested || isOptimal,
         }),
       ];
     }),
@@ -282,15 +291,15 @@ export function addSavedScenariosSlide(
     ),
     ...savedScenarios.slice(0, MAX_SAVED_ROWS).map((sc, idx) => {
       const isBest = sc.id === best.id;
-      const { text, num } = rowCells(idx, isBest ? '0B2721' : undefined);
+      const { text, num } = rowCells(idx, isBest ? COLORS.field : undefined);
       return [
-        text(sc.name, isBest ? COLORS.emerald : COLORS.textPrimary, { bold: isBest }),
+        text(sc.name, isBest ? COLORS.gain : COLORS.ink, { bold: isBest }),
         text(sc.mode),
         text(sc.retailerLabel),
-        num(sc.discountLabel, COLORS.sky),
+        num(sc.discountLabel, COLORS.ink),
         num(formatCurrency(sc.tradeSpend)),
         num(formatSignedInteger(sc.incrementalUnits)),
-        num(formatCurrency(sc.promoRevenue), COLORS.textPrimary),
+        num(formatCurrency(sc.promoRevenue), COLORS.ink),
         num(formatPercent(sc.promoMarginPct)),
         num(formatSignedCurrency(sc.netIncrementalProfit), signColor(sc.netIncrementalProfit), {
           bold: isBest,

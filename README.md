@@ -13,7 +13,7 @@ Open the simulator directly in your browser—no downloads, coding, or setup nee
 
 From there, you can adjust the **Promo Discount %** and **Trade Spend ($)** sliders, test quick scenarios, inspect each SKU's **Price Elasticity** curve, upload your own CSV file, and export an Excel report or a PowerPoint deck.
 
-[![CPG Promo Simulator Preview](images/cpg-promo-lift-simulator.png)](https://cpg-promo-lift-margin-simulator.ai.studio)
+[![The simulator at 15% off: a yellow shelf tag, the discount and trade spend sliders, and the profit curve](images/cpg-promo-lift-simulator.png)](https://cpg-promo-lift-margin-simulator.ai.studio)
 
 ---
 
@@ -33,7 +33,7 @@ CPG analysts typically run promo what-if scenarios across static Excel tabs that
 - **Client CSV Upload & Auto-Cleaning:** Strict-header `.csv` ingestion pipeline (with downloadable template) that strips Excel BOMs, `$`, thousands commas, `%`, trailing `x`, blank rows, and casing inconsistencies. It shows which rows were skipped, replaced, or look suspicious before loading data.
 - **Excel Report Export (`.xlsx`):** A formatted workbook with live formulas and tabs for the summary, raw data, retailers, discount curve, optimizer, scenarios and notes. The Summary tab has two Excel charts, weekly profit by discount and weekly revenue by retailer. Change the discount or trade spend there and the results and charts recalculate.
 - **Raw Data Tab:** One plain table with one row per SKU and retailer, for PivotTables, Power BI or pandas. The other calculated tabs read from it. Product codes stay text, so leading zeros survive. Saved as a CSV, it can be imported back into the simulator.
-- **PowerPoint Executive Deck Export (`.pptx`):** Generates a 7-slide widescreen executive deck client-side via `pptxgenjs`: cover, KPI cards with profit bridge and takeaways, editable retailer and elasticity charts, SKU breakdown, optimizer results, and a side-by-side comparison of the quick scenarios. Saved scenarios add an eighth slide. Every slide names the discount, trade spend and retailer you picked, and the deck only covers that retailer.
+- **PowerPoint Executive Deck Export (`.pptx`):** Generates a 7-slide widescreen executive deck client-side via `pptxgenjs`: cover, KPI cards with profit bridge and takeaways, editable retailer and elasticity charts, SKU breakdown, optimizer results, and a side-by-side comparison of the quick scenarios. Saved scenarios add an eighth slide. Every slide names the discount, trade spend and retailer you picked, and the deck only covers that retailer. It uses the same dark green and yellow as the simulator, with yellow marking the promo you are testing.
 - **Multi-SKU Optimization Solver & Scenario Comparison:** Dedicated **Optimizer & Scenarios** tab that solves for the profit-maximizing discount % per SKU under configurable Margin Floor %, Max Discount Cap %, and Trade Spend Budget Cap constraints (with one-click presets), compares Uniform vs. Optimized results, and saves multiple runs locally for side-by-side comparison. The Scenarios tab of the Excel report lists them all.
 - **Search, Filter & Sort Table:** Client-side SKU search, dynamic category dropdown, clickable column sorting, and live filtered totals.
 - **Explain This Stack Drawer:** Built-in architectural guide translating React, state, and Node.js concepts into plain-English Excel, Power BI, and Python/pandas analogies.
@@ -129,7 +129,7 @@ To run or customize a local copy on your computer, you only need **Node.js (LTS)
 ├── server.ts                              # Optional Node.js / Express API route example (/api/skus)
 └── src/
     ├── App.tsx                            # State orchestration, inputs rail, verdict, profit bridge & layout
-    ├── index.css                          # Colors of dark and light mode, font and slider styles
+    ├── index.css                          # Colors of dark and light mode (deckTheme.ts repeats them), font and slider styles
     ├── data/skus.ts                       # TypeScript SKU schema, synthetic dataset & scenario presets
     ├── utils/
     │   ├── promoMath.ts                   # Pure formulas, aggregations, profit curve & verdict

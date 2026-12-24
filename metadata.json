@@ -1,6 +1,6 @@
 {
   "name": "CPG Promo Lift & Margin Simulator",
-  "description": "Interactive trade promotion simulator comparing baseline and promo lift, margin, and ROI across Walmart, Target, and Kroger using synthetic CPG SKU data.",
+  "description": "Test a trade promotion before you run it. Set a discount and trade spend, see lift, margin, ROI and profit by SKU and retailer, then export to Excel or PowerPoint. Uses synthetic CPG data.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

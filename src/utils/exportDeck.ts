@@ -6,7 +6,7 @@
  * summary deck completely client-side using `pptxgenjs` — zero server calls,
  * zero external APIs, zero API keys required.
  *
- * Slide Outline (16:9 widescreen, dark slate executive palette):
+ * Slide Outline (16:9 widescreen, same dark green and yellow as the page):
  *   1. Executive Cover (title, active scenario parameters, data source & date)
  *   2. KPI Summary, Profit Bridge & Auto-Generated Takeaways
  *   3. Retailer Revenue Comparison (native editable PowerPoint clustered bar chart)
@@ -128,16 +128,16 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
    * SLIDE 1: EXECUTIVE COVER
    * ------------------------------------------------------------------------- */
   const cover = pptx.addSlide();
-  cover.background = { color: COLORS.canvas };
+  cover.background = { color: COLORS.page };
 
-  // Clean sky accent bar across the top edge
+  // Yellow bar across the top edge, like the line under the open tab on the page
   cover.addShape('rect', {
     x: 0,
     y: 0,
     w: 10,
     h: 0.1,
-    fill: { color: COLORS.sky },
-    line: { color: COLORS.sky, width: 0 },
+    fill: { color: COLORS.tag },
+    line: { color: COLORS.tag, width: 0 },
   });
 
   cover.addText('EXECUTIVE TRADE PROMOTION SUMMARY', {
@@ -148,7 +148,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     fontFace: FONT,
     fontSize: 10,
     bold: true,
-    color: COLORS.sky,
+    color: COLORS.steel,
     charSpacing: 1.5,
     margin: 0,
   });
@@ -161,7 +161,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     fontFace: TITLE_FONT,
     fontSize: 40,
     bold: true,
-    color: COLORS.textPrimary,
+    color: COLORS.ink,
     margin: 0,
     lineSpacingMultiple: 1.08,
   });
@@ -175,7 +175,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
       h: 0.45,
       fontFace: FONT,
       fontSize: 14,
-      color: COLORS.textSecondary,
+      color: COLORS.steel,
       margin: 0,
     }
   );
@@ -187,25 +187,32 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     w: 8.6,
     h: 1.06,
     rectRadius: 0.08,
-    fill: { color: COLORS.surface },
-    line: { color: COLORS.border, width: 0.75 },
+    fill: { color: COLORS.rail },
+    line: { color: COLORS.line, width: 0.75 },
   });
 
   const coverMeta = [
-    { label: 'Discount', value: `${discountPct}% off`, fontSize: 24, color: COLORS.sky },
-    { label: 'Trade Spend', value: formatCurrency(tradeSpend), fontSize: 24, color: COLORS.textPrimary },
-    { label: 'Retailer', value: retailerLabel, fontSize: 14, color: COLORS.textPrimary },
-    {
-      label: 'Scenario',
-      value: activePreset?.label ?? 'Custom',
-      fontSize: 14,
-      color: COLORS.textPrimary,
-    },
+    { label: 'Discount', value: `${discountPct}% off`, fontSize: 30 },
+    { label: 'Trade Spend', value: formatCurrency(tradeSpend), fontSize: 24 },
+    { label: 'Retailer', value: retailerLabel, fontSize: 14 },
+    { label: 'Scenario', value: activePreset?.label ?? 'Custom', fontSize: 14 },
   ];
+  const colW = 8.6 / coverMeta.length;
+
+  // The discount sits on a yellow shelf tag, like the one on the page
+  cover.addShape('roundRect', {
+    x: 0.7,
+    y: 3.98,
+    w: colW,
+    h: 1.06,
+    rectRadius: 0.08,
+    fill: { color: COLORS.tag },
+    line: { color: COLORS.tag, width: 0.75 },
+  });
 
   coverMeta.forEach((item, idx) => {
-    const colW = 8.6 / coverMeta.length;
-    const x = 0.7 + idx * colW + 0.16;
+    const isTag = idx === 0;
+    const x = 0.7 + idx * colW + (isTag ? 0.16 : 0.24);
     cover.addText(item.label, {
       x,
       y: 4.1,
@@ -213,7 +220,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
       h: 0.22,
       fontFace: FONT,
       fontSize: 9.5,
-      color: COLORS.textMuted,
+      color: isTag ? COLORS.tagInk : COLORS.steel,
       margin: 0,
     });
     cover.addText(item.value, {
@@ -221,10 +228,10 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
       y: 4.34,
       w: colW - 0.25,
       h: 0.56,
-      fontFace: FONT,
+      fontFace: isTag ? TITLE_FONT : FONT,
       fontSize: item.fontSize,
       bold: true,
-      color: item.color,
+      color: isTag ? COLORS.tagInk : COLORS.ink,
       margin: 0,
     });
   });
@@ -239,7 +246,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     h: 0.25,
     fontFace: FONT,
     fontSize: 8.5,
-    color: COLORS.textMuted,
+    color: COLORS.steel,
     margin: 0,
   });
 
@@ -261,19 +268,19 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
       label: 'Incremental Units',
       value: formatSignedInteger(summary.incrementalUnits),
       sub: `${formatSignedPercent(summary.unitLiftPct, 1)} lift vs ${formatInteger(summary.baselineUnits)} base`,
-      accent: summary.incrementalUnits > 0 ? COLORS.emerald : COLORS.textPrimary,
+      accent: summary.incrementalUnits > 0 ? COLORS.gain : COLORS.ink,
     },
     {
       label: 'Gross Revenue (Promo)',
       value: formatCurrency(summary.promoRevenue),
       sub: `${formatSignedCurrency(summary.revenueDelta)} vs ${formatCurrency(summary.baselineRevenue)}`,
-      accent: summary.revenueDelta >= 0 ? COLORS.textPrimary : COLORS.rose,
+      accent: summary.revenueDelta >= 0 ? COLORS.ink : COLORS.loss,
     },
     {
       label: 'Promo Margin % (Net)',
       value: formatPercent(summary.promoMarginPct),
       sub: `${marginDeltaPts > 0 ? '+' : ''}${marginDeltaPts.toFixed(1)} pts vs ${formatPercent(summary.baselineMarginPct)} base`,
-      accent: summary.promoMarginPct < 0 ? COLORS.rose : COLORS.textPrimary,
+      accent: summary.promoMarginPct < 0 ? COLORS.loss : COLORS.ink,
     },
     {
       label: 'ROI on Total Promo Cost',
@@ -285,10 +292,10 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
           : `${formatSignedPercent(summary.roiPct, 1)} on fixed spend only`,
       accent:
         summary.totalRoiPct === null
-          ? COLORS.textSecondary
+          ? COLORS.steel
           : summary.totalRoiPct >= 0
-            ? COLORS.emerald
-            : COLORS.rose,
+            ? COLORS.gain
+            : COLORS.loss,
     },
   ];
 
@@ -303,7 +310,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     fontFace: TITLE_FONT,
     fontSize: 12,
     bold: true,
-    color: COLORS.textPrimary,
+    color: COLORS.ink,
     margin: 0,
   });
 
@@ -313,8 +320,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
         text: 'P&L Line Item',
         options: {
           bold: true,
-          fill: { color: COLORS.surfaceAlt },
-          color: COLORS.textMuted,
+          fill: { color: COLORS.field },
+          color: COLORS.steel,
           fontSize: 9.5,
         },
       },
@@ -323,23 +330,23 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
         options: {
           bold: true,
           align: 'right',
-          fill: { color: COLORS.surfaceAlt },
-          color: COLORS.textMuted,
+          fill: { color: COLORS.field },
+          color: COLORS.steel,
           fontSize: 9.5,
         },
       },
     ],
     [
-      { text: 'Baseline Gross Profit', options: { color: COLORS.textSecondary } },
+      { text: 'Baseline Gross Profit', options: { color: COLORS.ink } },
       {
         text: formatCurrency(summary.baselineGrossProfit),
-        options: { align: 'right', color: COLORS.textPrimary },
+        options: { align: 'right', color: COLORS.ink },
       },
     ],
     [
       {
         text: 'Incremental Gross Profit (Before Spend)',
-        options: { color: COLORS.textSecondary },
+        options: { color: COLORS.ink },
       },
       {
         text: formatSignedCurrency(summary.incrementalGrossProfitBeforeSpend),
@@ -347,16 +354,16 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
           align: 'right',
           color:
             summary.incrementalGrossProfitBeforeSpend >= 0
-              ? COLORS.emerald
-              : COLORS.rose,
+              ? COLORS.gain
+              : COLORS.loss,
         },
       },
     ],
     [
-      { text: 'Less: Fixed Trade Spend', options: { color: COLORS.textSecondary } },
+      { text: 'Less: Fixed Trade Spend', options: { color: COLORS.ink } },
       {
         text: summary.tradeSpend > 0 ? `-${formatCurrency(summary.tradeSpend)}` : '$0',
-        options: { align: 'right', color: COLORS.amber },
+        options: { align: 'right', color: COLORS.ink },
       },
     ],
     [
@@ -364,8 +371,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
         text: 'Net Incremental Profit',
         options: {
           bold: true,
-          fill: { color: COLORS.surfaceAlt },
-          color: COLORS.textPrimary,
+          fill: { color: COLORS.field },
+          color: COLORS.ink,
         },
       },
       {
@@ -373,8 +380,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
         options: {
           bold: true,
           align: 'right',
-          fill: { color: COLORS.surfaceAlt },
-          color: summary.netIncrementalProfit >= 0 ? COLORS.emerald : COLORS.rose,
+          fill: { color: COLORS.field },
+          color: summary.netIncrementalProfit >= 0 ? COLORS.gain : COLORS.loss,
         },
       },
     ],
@@ -388,8 +395,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     rowH: 0.36,
     fontFace: FONT,
     fontSize: 10,
-    fill: { color: COLORS.surface },
-    border: { type: 'solid', color: COLORS.border, pt: 0.5 },
+    fill: { color: COLORS.rail },
+    border: { type: 'solid', color: COLORS.line, pt: 0.5 },
     valign: 'middle',
     margin: [4, 8, 4, 8],
   });
@@ -401,8 +408,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     w: 3.8,
     h: 2.2,
     rectRadius: 0.08,
-    fill: { color: COLORS.surface },
-    line: { color: COLORS.border, width: 0.75 },
+    fill: { color: COLORS.rail },
+    line: { color: COLORS.line, width: 0.75 },
   });
 
   slide2.addText('Key Takeaways', {
@@ -413,7 +420,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     fontFace: TITLE_FONT,
     fontSize: 12,
     bold: true,
-    color: COLORS.textPrimary,
+    color: COLORS.ink,
     margin: 0,
   });
 
@@ -445,7 +452,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
       h: 1.62,
       fontFace: FONT,
       fontSize: 9.1,
-      color: COLORS.textSecondary,
+      color: COLORS.ink,
       valign: 'top',
       margin: 0,
     }
@@ -486,23 +493,26 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     barDir: 'col',
     barGrouping: 'clustered',
     ...(retailerData.length === 1 ? { barGapWidthPct: 300 } : {}), // One retailer: no giant bars
-    chartColors: [COLORS.slateBar, COLORS.sky],
+    chartColors: [COLORS.baseline, COLORS.ink],
+    dataLabelColor: COLORS.ink, // Readable if someone turns the values on
+    catAxisLineColor: COLORS.baseline,
+    valAxisLineColor: COLORS.line,
     showLegend: true,
     legendPos: 't',
-    legendColor: COLORS.textSecondary,
+    legendColor: COLORS.steel,
     legendFontFace: FONT,
     legendFontSize: 9.5,
-    catAxisLabelColor: COLORS.textSecondary,
+    catAxisLabelColor: COLORS.steel,
     catAxisLabelFontFace: FONT,
     catAxisLabelFontSize: 10,
-    valAxisLabelColor: COLORS.textMuted,
+    valAxisLabelColor: COLORS.steel,
     valAxisLabelFontFace: FONT,
     valAxisLabelFontSize: 8.5,
     valAxisLabelFormatCode: '$#,##0',
-    valGridLine: { color: COLORS.border, size: 0.5 },
+    valGridLine: { color: COLORS.line, size: 0.5 },
     catGridLine: { style: 'none' },
-    chartArea: { fill: { color: COLORS.surface }, border: { color: COLORS.border, pt: 0.75 } },
-    plotArea: { fill: { color: COLORS.surface } },
+    chartArea: { fill: { color: COLORS.rail }, border: { color: COLORS.line, pt: 0.75 } },
+    plotArea: { fill: { color: COLORS.rail } },
     showValue: false,
   });
 
@@ -513,8 +523,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
         text: 'Retailer',
         options: {
           bold: true,
-          fill: { color: COLORS.surfaceAlt },
-          color: COLORS.textMuted,
+          fill: { color: COLORS.field },
+          color: COLORS.steel,
           fontSize: 8.5,
         },
       },
@@ -523,8 +533,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
         options: {
           bold: true,
           align: 'right',
-          fill: { color: COLORS.surfaceAlt },
-          color: COLORS.textMuted,
+          fill: { color: COLORS.field },
+          color: COLORS.steel,
           fontSize: 8.5,
         },
       },
@@ -533,8 +543,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
         options: {
           bold: true,
           align: 'right',
-          fill: { color: COLORS.surfaceAlt },
-          color: COLORS.textMuted,
+          fill: { color: COLORS.field },
+          color: COLORS.steel,
           fontSize: 8.5,
         },
       },
@@ -543,27 +553,27 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
         options: {
           bold: true,
           align: 'right',
-          fill: { color: COLORS.surfaceAlt },
-          color: COLORS.textMuted,
+          fill: { color: COLORS.field },
+          color: COLORS.steel,
           fontSize: 8.5,
         },
       },
     ],
     ...retailerData.slice(0, 8).map((item) => [
-      { text: item.retailer, options: { color: COLORS.textPrimary } },
+      { text: item.retailer, options: { color: COLORS.ink } },
       {
         text: formatCurrency(item.baselineRevenue),
-        options: { align: 'right' as const, color: COLORS.textSecondary },
+        options: { align: 'right' as const, color: COLORS.ink },
       },
       {
         text: formatCurrency(item.promoRevenue),
-        options: { align: 'right' as const, color: COLORS.sky },
+        options: { align: 'right' as const, color: COLORS.ink, bold: true },
       },
       {
         text: formatSignedCurrency(item.revenueLift),
         options: {
           align: 'right' as const,
-          color: item.revenueLift >= 0 ? COLORS.emerald : COLORS.rose,
+          color: item.revenueLift >= 0 ? COLORS.gain : COLORS.loss,
         },
       },
     ]),
@@ -577,7 +587,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     fontFace: TITLE_FONT,
     fontSize: 11.5,
     bold: true,
-    color: COLORS.textPrimary,
+    color: COLORS.ink,
     margin: 0,
   });
 
@@ -589,8 +599,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     rowH: 0.34,
     fontFace: FONT,
     fontSize: 8.5,
-    fill: { color: COLORS.surface },
-    border: { type: 'solid', color: COLORS.border, pt: 0.5 },
+    fill: { color: COLORS.rail },
+    border: { type: 'solid', color: COLORS.line, pt: 0.5 },
     valign: 'middle',
     margin: [3, 5, 3, 5],
   });
@@ -629,36 +639,39 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     y: 1.28,
     w: 6.1,
     h: 3.7,
-    chartColors: [COLORS.sky, COLORS.slateBar],
+    chartColors: [COLORS.ink, COLORS.baseline],
+    dataLabelColor: COLORS.ink,
+    catAxisLineColor: COLORS.baseline,
+    valAxisLineColor: COLORS.line,
     lineSize: 2.5,
     lineDataSymbol: 'circle',
     lineDataSymbolSize: 6,
     showLegend: true,
     legendPos: 't',
-    legendColor: COLORS.textSecondary,
+    legendColor: COLORS.steel,
     legendFontFace: FONT,
     legendFontSize: 9.5,
-    catAxisLabelColor: COLORS.textSecondary,
+    catAxisLabelColor: COLORS.steel,
     catAxisLabelFontFace: FONT,
     catAxisLabelFontSize: 9,
     showCatAxisTitle: true,
     catAxisTitle: 'Promo Discount %',
-    catAxisTitleColor: COLORS.textSecondary,
+    catAxisTitleColor: COLORS.steel,
     catAxisTitleFontFace: FONT,
     catAxisTitleFontSize: 9.5,
     showValAxisTitle: true,
     valAxisTitle: 'Gross Margin %',
-    valAxisTitleColor: COLORS.textSecondary,
+    valAxisTitleColor: COLORS.steel,
     valAxisTitleFontFace: FONT,
     valAxisTitleFontSize: 9.5,
-    valAxisLabelColor: COLORS.textMuted,
+    valAxisLabelColor: COLORS.steel,
     valAxisLabelFontFace: FONT,
     valAxisLabelFontSize: 8.5,
     valAxisLabelFormatCode: '0"%"',
-    valGridLine: { color: COLORS.border, size: 0.5 },
+    valGridLine: { color: COLORS.line, size: 0.5 },
     catGridLine: { style: 'none' },
-    chartArea: { fill: { color: COLORS.surface }, border: { color: COLORS.border, pt: 0.75 } },
-    plotArea: { fill: { color: COLORS.surface } },
+    chartArea: { fill: { color: COLORS.rail }, border: { color: COLORS.line, pt: 0.75 } },
+    plotArea: { fill: { color: COLORS.rail } },
   });
 
   // Right-hand SKU Economics & Formula Card
@@ -668,8 +681,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     w: 2.63,
     h: 2.52,
     rectRadius: 0.08,
-    fill: { color: COLORS.surface },
-    line: { color: COLORS.border, width: 0.75 },
+    fill: { color: COLORS.rail },
+    line: { color: COLORS.line, width: 0.75 },
   });
 
   slide4.addText(`At ${discountPct}% Discount`, {
@@ -678,25 +691,25 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     w: 2.3,
     h: 0.26,
     fontFace: TITLE_FONT,
-    fontSize: 11,
+    fontSize: 12,
     bold: true,
-    color: COLORS.textPrimary,
+    color: COLORS.tag,
     margin: 0,
   });
 
   const margin = currentSkuRow.promoMarginPctBeforeSpend;
   const econLines = [
-    ['Base price', formatCurrency(selectedSku.basePrice, true), COLORS.textSecondary],
-    ['Promo price', formatCurrency(currentSkuRow.promoPrice, true), COLORS.sky],
-    ['Unit cost', formatCurrency(selectedSku.unitCost, true), COLORS.textSecondary],
-    ['Elasticity', `${selectedSku.liftMultiplier.toFixed(1)}x`, COLORS.textPrimary],
-    ['Promo units', formatInteger(currentSkuRow.promoUnits), COLORS.textPrimary],
-    ['Gross margin %', formatPercent(margin), margin < 0 ? COLORS.rose : COLORS.emerald],
-    ['Zero-margin discount', `${zeroMarginDiscountPct.toFixed(1)}%`, COLORS.textSecondary],
+    ['Base price', formatCurrency(selectedSku.basePrice, true), COLORS.ink],
+    ['Promo price', formatCurrency(currentSkuRow.promoPrice, true), COLORS.ink],
+    ['Unit cost', formatCurrency(selectedSku.unitCost, true), COLORS.ink],
+    ['Elasticity', `${selectedSku.liftMultiplier.toFixed(1)}x`, COLORS.ink],
+    ['Promo units', formatInteger(currentSkuRow.promoUnits), COLORS.ink],
+    ['Gross margin %', formatPercent(margin), margin < 0 ? COLORS.loss : COLORS.gain],
+    ['Zero-margin discount', `${zeroMarginDiscountPct.toFixed(1)}%`, COLORS.ink],
     [
       'Break-even discount*',
       breakEvenDiscountPct === null ? 'None' : `${breakEvenDiscountPct.toFixed(1)}%`,
-      COLORS.amber,
+      COLORS.ink,
     ],
   ];
 
@@ -709,7 +722,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
       h: 0.23,
       fontFace: FONT,
       fontSize: 8.8,
-      color: COLORS.textMuted,
+      color: COLORS.steel,
       margin: 0,
     });
     slide4.addText(val, {
@@ -733,8 +746,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     w: 2.63,
     h: 1.08,
     rectRadius: 0.08,
-    fill: { color: COLORS.surfaceAlt },
-    line: { color: COLORS.border, width: 0.75 },
+    fill: { color: COLORS.page },
+    line: { color: COLORS.line, width: 0.75 },
   });
 
   slide4.addText('Model Formulas', {
@@ -745,7 +758,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     fontFace: TITLE_FONT,
     fontSize: 9.5,
     bold: true,
-    color: COLORS.textPrimary,
+    color: COLORS.ink,
     margin: 0,
   });
 
@@ -758,7 +771,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
       h: 0.6,
       fontFace: FONT,
       fontSize: 8.2,
-      color: COLORS.textSecondary,
+      color: COLORS.steel,
       margin: 0,
       lineSpacingMultiple: 1.25,
     }
@@ -785,8 +798,8 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
 
   const headerStyle = {
     bold: true,
-    fill: { color: COLORS.surfaceAlt },
-    color: COLORS.textMuted,
+    fill: { color: COLORS.field },
+    color: COLORS.steel,
     fontSize: 7.4,
   };
 
@@ -804,44 +817,44 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
       { text: 'Gross Margin %', options: { ...headerStyle, align: 'right' } },
     ],
     ...shownRows.map((row, idx) => {
-      const rowFill = { color: idx % 2 === 0 ? COLORS.surface : COLORS.surfaceAlt };
+      const rowFill = { color: idx % 2 === 0 ? COLORS.rail : COLORS.page };
       return [
-        { text: row.name, options: { fill: rowFill, color: COLORS.textPrimary } },
-        { text: row.retailer, options: { fill: rowFill, color: COLORS.textSecondary } },
+        { text: row.name, options: { fill: rowFill, color: COLORS.ink } },
+        { text: row.retailer, options: { fill: rowFill, color: COLORS.ink } },
         {
           text: formatCurrency(row.basePrice, true),
-          options: { align: 'right' as const, fill: rowFill, color: COLORS.textSecondary },
+          options: { align: 'right' as const, fill: rowFill, color: COLORS.ink },
         },
         {
           text: formatCurrency(row.promoPrice, true),
-          options: { align: 'right' as const, fill: rowFill, color: COLORS.sky },
+          options: { align: 'right' as const, fill: rowFill, color: COLORS.ink, bold: true },
         },
         {
           text: formatCurrency(row.unitCost, true),
-          options: { align: 'right' as const, fill: rowFill, color: COLORS.textMuted },
+          options: { align: 'right' as const, fill: rowFill, color: COLORS.steel },
         },
         {
           text: `${row.liftMultiplier.toFixed(1)}x`,
-          options: { align: 'right' as const, fill: rowFill, color: COLORS.textSecondary },
+          options: { align: 'right' as const, fill: rowFill, color: COLORS.ink },
         },
         {
           text: formatInteger(row.baselineWeeklyUnits),
-          options: { align: 'right' as const, fill: rowFill, color: COLORS.textSecondary },
+          options: { align: 'right' as const, fill: rowFill, color: COLORS.ink },
         },
         {
           text: formatInteger(row.promoUnits),
-          options: { align: 'right' as const, fill: rowFill, color: COLORS.textPrimary },
+          options: { align: 'right' as const, fill: rowFill, color: COLORS.ink },
         },
         {
           text: formatCurrency(row.promoRevenue),
-          options: { align: 'right' as const, fill: rowFill, color: COLORS.textPrimary },
+          options: { align: 'right' as const, fill: rowFill, color: COLORS.ink },
         },
         {
           text: formatPercent(row.promoMarginPctBeforeSpend),
           options: {
             align: 'right' as const,
             fill: rowFill,
-            color: row.promoMarginPctBeforeSpend < 0 ? COLORS.rose : COLORS.emerald,
+            color: row.promoMarginPctBeforeSpend < 0 ? COLORS.loss : COLORS.gain,
           },
         },
       ];
@@ -856,22 +869,22 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
 
   const totalStyle = {
     bold: true,
-    fill: { color: '1E293B' },
-    color: COLORS.textPrimary,
+    fill: { color: COLORS.field },
+    color: COLORS.ink,
   };
 
   skuTableRows.push([
     { text: isTruncated ? 'All SKUs Total' : 'Total / Weighted Avg', options: totalStyle },
-    { text: retailerLabel, options: { ...totalStyle, color: COLORS.textSecondary } },
-    { text: '—', options: { ...totalStyle, align: 'right', color: COLORS.textMuted } },
-    { text: '—', options: { ...totalStyle, align: 'right', color: COLORS.textMuted } },
-    { text: '—', options: { ...totalStyle, align: 'right', color: COLORS.textMuted } },
-    { text: '—', options: { ...totalStyle, align: 'right', color: COLORS.textMuted } },
+    { text: retailerLabel, options: { ...totalStyle, color: COLORS.ink } },
+    { text: '—', options: { ...totalStyle, align: 'right', color: COLORS.steel } },
+    { text: '—', options: { ...totalStyle, align: 'right', color: COLORS.steel } },
+    { text: '—', options: { ...totalStyle, align: 'right', color: COLORS.steel } },
+    { text: '—', options: { ...totalStyle, align: 'right', color: COLORS.steel } },
     { text: formatInteger(summary.baselineUnits), options: { ...totalStyle, align: 'right' } },
     { text: formatInteger(summary.promoUnits), options: { ...totalStyle, align: 'right' } },
     {
       text: formatCurrency(summary.promoRevenue),
-      options: { ...totalStyle, align: 'right', color: COLORS.sky },
+      options: { ...totalStyle, align: 'right' },
     },
     {
       text: formatPercent(weightedMarginBeforeSpend),
@@ -887,7 +900,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     rowH: 0.3, // Keeps 10 SKUs plus totals above the footer, even with two-line names
     fontFace: FONT,
     fontSize: 7.9,
-    border: { type: 'solid', color: COLORS.border, pt: 0.5 },
+    border: { type: 'solid', color: COLORS.line, pt: 0.5 },
     valign: 'middle',
     margin: [2, 4, 2, 4],
   });

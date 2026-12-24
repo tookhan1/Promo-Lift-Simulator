@@ -5,20 +5,25 @@
 
 import type PptxGenJS from 'pptxgenjs';
 
-/** Dark slate deck palette (hex without "#") */
+/**
+ * The page's dark mode colors under the same names (hex without "#"), and the same rule:
+ * tag yellow marks only the promo being tested, ink is a promo result, baseline is no promo.
+ * When a color changes in index.css, change it here too: tests/exportDeck.test.ts compares them.
+ */
 export const COLORS = {
-  canvas: '0B1120', // Slide background
-  surface: '131C2E', // Cards and even table rows
-  surfaceAlt: '0F172A', // Table headers and odd rows
-  border: '334155',
-  textPrimary: 'F1F5F9',
-  textSecondary: 'CBD5E1',
-  textMuted: '94A3B8',
-  sky: '38BDF8', // Promo accent
-  emerald: '34D399', // Better
-  amber: 'FBBF24', // Spend / caution
-  rose: 'FB7185', // Worse
-  slateBar: '64748B', // Baseline bars
+  page: '0D1F1A', // Slide background and odd table rows
+  rail: '132B24', // Cards and even table rows
+  field: '1B382F', // Table headers and totals
+  line: '2F4D43',
+  ink: 'EEF5F2',
+  steel: 'A6BDB5', // Labels and small text
+  baseline: '5F8176',
+  tag: 'FFD21A',
+  tagInk: '12382F', // Text on yellow
+  tagWash: '38391A', // Table row of the promo being tested
+  gain: '5FD39A',
+  loss: 'FF9486',
+  caution: 'F5B84D',
 };
 
 /** Like the page: narrow and heavy titles, normal width text. Both come with Office */
@@ -26,9 +31,9 @@ export const TITLE_FONT = 'Arial Narrow';
 export const FONT = 'Arial';
 
 /** Picks the better / worse / no-change color for a signed number */
-export function signColor(value: number, neutral = COLORS.textMuted): string {
-  if (value > 0) return COLORS.emerald;
-  if (value < 0) return COLORS.rose;
+export function signColor(value: number, neutral = COLORS.steel): string {
+  if (value > 0) return COLORS.gain;
+  if (value < 0) return COLORS.loss;
   return neutral;
 }
 
@@ -49,19 +54,19 @@ export function applyContentChrome(
   { totalSlides, dateStamp, promo }: DeckInfo
 ): void {
   const text = { x: 0.55, w: 8.9, fontFace: FONT, margin: 0 };
-  slide.background = { color: COLORS.canvas };
-  slide.addText(`Your promo: ${promo}`, { ...text, y: 0.15, h: 0.2, fontSize: 10, bold: true, color: COLORS.sky });
-  slide.addText(title, { ...text, y: 0.36, h: 0.38, fontFace: TITLE_FONT, fontSize: 21, bold: true, color: COLORS.textPrimary });
-  slide.addText(subtitle, { ...text, y: 0.75, h: 0.24, fontSize: 9.5, color: COLORS.textMuted });
+  slide.background = { color: COLORS.page };
+  slide.addText(`Your promo: ${promo}`, { ...text, y: 0.15, h: 0.2, fontSize: 10, bold: true, color: COLORS.tag });
+  slide.addText(title, { ...text, y: 0.36, h: 0.38, fontFace: TITLE_FONT, fontSize: 21, bold: true, color: COLORS.ink });
+  slide.addText(subtitle, { ...text, y: 0.75, h: 0.24, fontSize: 9.5, color: COLORS.steel });
   slide.addShape('rect', {
     x: 0.55,
     y: 1.05,
     w: 8.9,
     h: 0.015,
-    fill: { color: COLORS.border },
-    line: { color: COLORS.border, width: 0 },
+    fill: { color: COLORS.line },
+    line: { color: COLORS.line, width: 0 },
   });
-  const footer = { y: 5.26, h: 0.24, fontFace: FONT, fontSize: 8.5, color: COLORS.textMuted, margin: 0 };
+  const footer = { y: 5.26, h: 0.24, fontFace: FONT, fontSize: 8.5, color: COLORS.steel, margin: 0 };
   slide.addText(`CPG Promo Lift & Margin Simulator  ·  Exported ${dateStamp}`, { ...footer, x: 0.55, w: 7.2 });
   slide.addText(`${slideNumber} / ${totalSlides}`, { ...footer, x: 8.45, w: 1, align: 'right' });
 }
@@ -86,12 +91,12 @@ export function addKpiCards(slide: PptxGenJS.Slide, cards: KpiCard[], y: number,
       w,
       h,
       rectRadius: 0.08,
-      fill: { color: COLORS.surface },
-      line: { color: COLORS.border, width: 0.75 },
+      fill: { color: COLORS.rail },
+      line: { color: COLORS.line, width: 0.75 },
     });
-    slide.addText(card.label, { ...text, y: y + 0.12, h: 0.24, fontSize: 9, color: COLORS.textMuted });
+    slide.addText(card.label, { ...text, y: y + 0.12, h: 0.24, fontSize: 9, color: COLORS.steel });
     slide.addText(card.value, { ...text, y: y + 0.37, h: 0.38, fontSize: 21, bold: true, color: card.accent });
-    slide.addText(card.sub, { ...text, y: y + h - 0.33, h: 0.24, fontSize: 8.2, color: COLORS.textSecondary });
+    slide.addText(card.sub, { ...text, y: y + h - 0.33, h: 0.24, fontSize: 8.2, color: COLORS.steel });
   });
 }
 
@@ -103,8 +108,8 @@ export function headerCells(labels: string[], fontSize: number): PptxGenJS.Table
     text: label.replace(/^>/, ''),
     options: {
       bold: true,
-      fill: { color: COLORS.surfaceAlt },
-      color: COLORS.textMuted,
+      fill: { color: COLORS.field },
+      color: COLORS.steel,
       fontSize,
       ...(label.startsWith('>') ? { align: 'right' as const } : {}),
     },
@@ -114,14 +119,14 @@ export function headerCells(labels: string[], fontSize: number): PptxGenJS.Table
 /** Left-aligned text cell and right-aligned number cell for one table row */
 export function rowCells(rowIndex: number, fillOverride?: string) {
   const fill = {
-    color: fillOverride ?? (rowIndex % 2 === 0 ? COLORS.surface : COLORS.surfaceAlt),
+    color: fillOverride ?? (rowIndex % 2 === 0 ? COLORS.rail : COLORS.page),
   };
   return {
-    text: (text: string, color = COLORS.textSecondary, style: CellStyle = {}): PptxGenJS.TableCell => ({
+    text: (text: string, color = COLORS.ink, style: CellStyle = {}): PptxGenJS.TableCell => ({
       text,
       options: { fill, color, ...style },
     }),
-    num: (text: string, color = COLORS.textSecondary, style: CellStyle = {}): PptxGenJS.TableCell => ({
+    num: (text: string, color = COLORS.ink, style: CellStyle = {}): PptxGenJS.TableCell => ({
       text,
       options: { fill, color, align: 'right', ...style },
     }),
@@ -132,11 +137,11 @@ export const TABLE_STYLE = {
   x: 0.55,
   w: 8.9,
   fontFace: FONT,
-  border: { type: 'solid' as const, color: COLORS.border, pt: 0.5 },
+  border: { type: 'solid' as const, color: COLORS.line, pt: 0.5 },
   valign: 'middle' as const,
 };
 
 /** One quiet line under a table */
-export function addTableNote(slide: PptxGenJS.Slide, text: string, color = COLORS.textMuted): void {
+export function addTableNote(slide: PptxGenJS.Slide, text: string, color = COLORS.steel): void {
   slide.addText(text, { x: 0.55, y: 4.92, w: 8.9, h: 0.26, fontFace: FONT, fontSize: 8.4, color, margin: 0 });
 }

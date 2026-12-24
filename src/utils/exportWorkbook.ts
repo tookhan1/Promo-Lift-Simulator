@@ -18,7 +18,6 @@
  */
 
 import { type SKU } from '../data/skus.ts';
-import { COLORS } from './deckTheme.ts';
 import { downloadBlob } from './download.ts';
 import {
   buildScenarioBenchmarks,
@@ -59,15 +58,17 @@ export interface ReportOptions {
  * Styles
  * --------------------------------------------------------------------------- */
 
-const MUTED = COLORS.slateBar;
-const HEADER: CellStyle = { bold: true, color: 'FFFFFF', fill: COLORS.surfaceAlt, wrap: true };
+/** The page's light mode: dark green headers, grey-green small text */
+const BRAND = '12382F';
+const MUTED = '52686A';
+const HEADER: CellStyle = { bold: true, color: 'FFFFFF', fill: BRAND, wrap: true };
 const BODY: CellStyle = { lineBelow: 'E2E8F0' };
 /** Blue text marks a typed-in number, black a formula: the usual finance convention */
 const INPUT: CellStyle = { ...BODY, color: '1D4ED8' };
 const NOTE: CellStyle = { italic: true, color: MUTED };
 
 /** Chart colors of the page in light mode: green for the promo, grey for no promo, tag yellow for the choice */
-const CHART_PROMO = '12382F';
+const CHART_PROMO = BRAND;
 const CHART_NO_PROMO = 'A3B5B2';
 const CHART_CHOSEN = 'FFD21A';
 
@@ -750,14 +751,14 @@ function summarySheet(options: ReportOptions, date: Date): Sheet {
   put(1, [
     {
       value: 'Promo Lift & Margin Simulator',
-      style: { bold: true, size: 18, color: COLORS.surfaceAlt },
+      style: { bold: true, size: 18, color: BRAND },
     },
   ]);
   put(2, [
     {
       value: buildVerdict(s, discountPct),
       formula: `IF(AND(Promo_Discount=0,Trade_Spend=0),"No promo is running. Raise the discount to test one.",ROUND(Promo_Discount*100,1)&"% off earns "&IF(ROUND(B${ROW.net},0)=0,"the same as no promo",TEXT(ABS(B${ROW.net}),"$#,##0")&IF(B${ROW.net}>0," more"," less")&" a week than no promo"))`,
-      style: { size: 13, color: '475569' },
+      style: { size: 13, color: MUTED },
     },
   ]);
 

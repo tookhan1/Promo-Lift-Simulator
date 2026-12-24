@@ -5,6 +5,7 @@ import { SAMPLE_SKUS, type SKU } from '../src/data/skus.ts';
 import { buildExecutiveDeck } from '../src/utils/exportDeck.ts';
 import { CONSTRAINT_PRESETS, type SavedScenario } from '../src/utils/optimizer.ts';
 import { calculateSkuRow, summarizePortfolio } from '../src/utils/promoMath.ts';
+import { modes } from './helpers/themeColors.ts';
 
 /** Builds the real .pptx in memory, the way the page does, and opens it */
 async function openDeck(
@@ -161,4 +162,30 @@ test('all text is Arial, with titles in Arial Narrow bold', async () => {
     assert.match(runs.find((run) => run.includes(`<a:t>${title}</a:t>`)) ?? '', /b="1".*typeface="Arial Narrow"/s, title);
   }
   assert.match(runs.find((run) => run.includes('Baseline Gross Profit')) ?? '', /typeface="Arial"/);
+});
+
+/* ---- Same look as the page ---- */
+
+test('the deck only uses colors of the page in dark mode', async () => {
+  const page = new Set(Object.values(modes.dark).map((hex) => hex.slice(1).toUpperCase()));
+  // A loss, a margin under the limit and saved scenarios bring out the colors that are not always used
+  const zip = await openDeck(35, 6500, [saved({}), saved({ id: 'b', netIncrementalProfit: 9000 })]);
+  for (const part of Object.keys(zip.files).filter((f) => /^ppt\/(slides|charts)\/[a-z]+\d+\.xml$/.test(f))) {
+    const xml = await zip.file(part)!.async('string');
+    const other = [...xml.matchAll(/<a:srgbClr val="([^"]+)"/g)].map((m) => m[1].toUpperCase()).filter((hex) => !page.has(hex));
+    assert.deepEqual([...new Set(other)], [], part);
+  }
+});
+
+test('the scenario chart paints the promo being tested tag yellow, and only that one', async () => {
+  for (const [discountPct, tradeSpend, name] of [[25, 6500, 'Aggressive Q4'], [22, 5000, 'Current']] as const) {
+    const zip = await openDeck(discountPct, tradeSpend);
+    const charts = await Promise.all(zip.file(/^ppt\/charts\/chart\d+\.xml$/).map((f) => f.async('string')));
+    const chart = charts.find((xml) => xml.includes('Net Incremental Profit')) ?? assert.fail('chart');
+    const names = [...chart.match(/<c:cat>.*?<\/c:cat>/s)![0].matchAll(/<c:v>([^<]*)<\/c:v>/g)].map((m) => m[1]);
+    const yellow = [...chart.matchAll(/<c:dPt>\s*<c:idx val="(\d+)"\/>.*?<a:srgbClr val="([^"]+)".*?<\/c:dPt>/gs)]
+      .filter((m) => m[2].toLowerCase() === modes.dark.tag.slice(1))
+      .map((m) => names[Number(m[1])]);
+    assert.deepEqual(yellow, [name]);
+  }
 });
