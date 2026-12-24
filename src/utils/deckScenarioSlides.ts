@@ -13,6 +13,7 @@ import {
   addTableNote,
   applyContentChrome,
   COLORS,
+  type DeckInfo,
   FONT,
   headerCells,
   rowCells,
@@ -37,16 +38,24 @@ import {
 const MAX_OPTIMIZER_ROWS = 7;
 const MAX_SAVED_ROWS = 9;
 
-export interface PlanningSlideContext {
+export interface PlanningSlideContext extends DeckInfo {
   pptx: PptxGenJS;
-  totalSlides: number;
-  dateStamp: string;
   filteredSkus: SKU[];
   summary: PortfolioSummary;
   retailerLabel: string;
   discountPct: number;
   constraints: OptimizationConstraints;
   optimization: OptimizationPortfolioResult;
+}
+
+/** How many SKUs fit above the note. Long names take two lines, so their rows are higher */
+function countRowsThatFit(skus: SKU[]): number {
+  let room = 2.05; // Inches between the table header and the note
+  const shown = skus.slice(0, MAX_OPTIMIZER_ROWS).findIndex((sku) => {
+    room -= sku.name.length > 48 || sku.retailer.length > 17 ? 0.36 : 0.29;
+    return room < 0;
+  });
+  return shown < 0 ? Math.min(skus.length, MAX_OPTIMIZER_ROWS) : shown;
 }
 
 const formatRoi = (roi: number | null | undefined) =>
@@ -62,8 +71,7 @@ export function addOptimizerSlide(ctx: PlanningSlideContext): void {
     'Multi-SKU Optimization: Uniform vs. Optimal Mix',
     `Constraints: ${constraints.marginFloorPct}% min margin floor · ${constraints.maxDiscountPct}% max discount cap · ${formatCurrency(constraints.budgetCap)} trade spend cap`,
     6,
-    ctx.totalSlides,
-    ctx.dateStamp
+    ctx
   );
 
   addKpiCards(
@@ -98,12 +106,13 @@ export function addOptimizerSlide(ctx: PlanningSlideContext): void {
     1.12
   );
 
+  const rowCount = countRowsThatFit(skuResults.map((res) => res.sku));
   const tableRows: PptxGenJS.TableRow[] = [
     headerCells(
       ['SKU', 'Retailer', '>Elasticity', '>Current %', '>Optimal %', '>Gross Margin %', '>GP Lift $', 'Binding Constraint'],
       7.8
     ),
-    ...skuResults.slice(0, MAX_OPTIMIZER_ROWS).map((res, idx) => {
+    ...skuResults.slice(0, rowCount).map((res, idx) => {
       const { text, num } = rowCells(idx);
       const margin = res.optimalRow.promoMarginPctBeforeSpend;
       return [
@@ -121,15 +130,15 @@ export function addOptimizerSlide(ctx: PlanningSlideContext): void {
   slide.addTable(tableRows, {
     ...TABLE_STYLE,
     y: 2.56,
-    colW: [2.25, 0.85, 0.72, 0.76, 0.78, 1.02, 0.97, 1.55],
+    colW: [2.72, 1.1, 0.68, 0.7, 0.72, 0.98, 0.8, 1.2],
     rowH: 0.29,
     fontSize: 8.1,
     margin: [3, 5, 3, 5],
   });
 
   const shown =
-    skuResults.length > MAX_OPTIMIZER_ROWS
-      ? `Showing ${MAX_OPTIMIZER_ROWS} of ${skuResults.length} SKUs. `
+    skuResults.length > rowCount
+      ? `Showing ${rowCount} of ${skuResults.length} SKUs. `
       : '';
   if (spendSaved > 0) {
     addTableNote(
@@ -154,8 +163,7 @@ export function addBenchmarkSlide(ctx: PlanningSlideContext): void {
     'Scenario Benchmarks: Net Profit Comparison',
     `Built-in quick scenarios, current run (${discountPct}%) and optimized mix on ${ctx.retailerLabel} (${filteredSkus.length} SKUs)`,
     7,
-    ctx.totalSlides,
-    ctx.dateStamp
+    ctx
   );
 
   const names = {
@@ -251,7 +259,7 @@ export function addBenchmarkSlide(ctx: PlanningSlideContext): void {
 }
 
 export function addSavedScenariosSlide(
-  ctx: Pick<PlanningSlideContext, 'pptx' | 'totalSlides' | 'dateStamp'>,
+  ctx: PlanningSlideContext,
   savedScenarios: SavedScenario[]
 ): void {
   const slide = ctx.pptx.addSlide();
@@ -264,8 +272,7 @@ export function addSavedScenariosSlide(
     `Saved Scenarios Comparison (${savedScenarios.length})`,
     `Saved in the Optimizer & scenarios tab · Top profit run: ${best.name} (${formatSignedCurrency(best.netIncrementalProfit)})`,
     8,
-    ctx.totalSlides,
-    ctx.dateStamp
+    ctx
   );
 
   const tableRows: PptxGenJS.TableRow[] = [
@@ -304,7 +311,7 @@ export function addSavedScenariosSlide(
   if (savedScenarios.length > MAX_SAVED_ROWS) {
     addTableNote(
       slide,
-      `Showing ${MAX_SAVED_ROWS} of ${savedScenarios.length} saved scenarios. Use Export CSV in the Optimizer & scenarios tab for all of them.`
+      `Showing ${MAX_SAVED_ROWS} of ${savedScenarios.length} saved scenarios. The Scenarios tab of the Excel report has all of them.`
     );
   }
 }

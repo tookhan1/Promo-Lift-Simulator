@@ -15,7 +15,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   FileSpreadsheet,
-  FileText,
   Moon,
   Presentation,
   RotateCcw,
@@ -32,7 +31,6 @@ import {
   type SKU,
   type SimulationPreset,
 } from './data/skus.ts';
-import { buildExportCsvFilename, buildSimulationCsv, downloadCsvFile } from './utils/exportCsv.ts';
 import {
   buildVerdict,
   calculateSkuRow,
@@ -70,7 +68,7 @@ import {
   SectionHeading,
 } from './components/ui.tsx';
 
-type ExportKind = 'excel' | 'csv' | 'deck';
+type ExportKind = 'excel' | 'powerpoint';
 
 const SCENARIOS_STORAGE_KEY = 'cpg-promo-saved-scenarios-v1';
 
@@ -230,7 +228,7 @@ export default function App() {
   };
 
   /** Runs one export and says what happened, so a problem is never silent */
-  const runExport = async (kind: ExportKind, createFile: () => string | Promise<string>) => {
+  const runExport = async (kind: ExportKind, createFile: () => Promise<string>) => {
     if (exporting) return;
     setExporting(kind);
     setExportStatus(null);
@@ -250,20 +248,8 @@ export default function App() {
   };
 
   const handleExportExcel = () => runExport('excel', () => exportReportWorkbook(report));
-  const handleExportCsv = () =>
-    runExport('csv', () => {
-      const filename = buildExportCsvFilename();
-      downloadCsvFile(buildSimulationCsv(filteredRows, tradeSpend), filename);
-      return filename;
-    });
-  const handleExportDeck = () =>
-    runExport('deck', () =>
-      exportExecutiveDeck({
-        ...report,
-        retailerData: retailerChartData,
-        selectedSku: selectedRow,
-      }),
-    );
+  const handleExportPowerPoint = () =>
+    runExport('powerpoint', () => exportExecutiveDeck({ ...report, selectedSku: selectedRow }));
 
   /* -------------------------------------------------------------------------
    * 3. RENDERED DASHBOARD
@@ -496,27 +482,19 @@ export default function App() {
                       <Button
                         onClick={() => void handleExportExcel()}
                         disabled={exporting !== null}
-                        title="Formatted report with tabs and live formulas"
+                        title="Report with charts, live formulas and a Raw data tab you can load back in here"
                       >
                         <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
                         Export Excel
                       </Button>
                       <Button
-                        onClick={() => void handleExportCsv()}
-                        disabled={exporting !== null}
-                        title="Plain data, one row per SKU, for Power BI or to load back in here"
-                      >
-                        <FileText className="h-4 w-4" aria-hidden="true" />
-                        Export CSV
-                      </Button>
-                      <Button
                         variant="primary"
-                        onClick={() => void handleExportDeck()}
+                        onClick={() => void handleExportPowerPoint()}
                         disabled={exporting !== null}
-                        title="PowerPoint slides"
+                        title="Slides with charts you can edit"
                       >
                         <Presentation className="h-4 w-4" aria-hidden="true" />
-                        Export deck
+                        Export PowerPoint
                       </Button>
                     </div>
                     <p

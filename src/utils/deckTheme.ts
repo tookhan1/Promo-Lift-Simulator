@@ -1,5 +1,5 @@
 /**
- * Shared look for the PowerPoint export: colors, font, slide header and footer,
+ * Shared look for the PowerPoint export: colors, fonts, slide header and footer,
  * KPI cards and table cells. Like a PowerPoint slide master, kept in one place.
  */
 
@@ -21,7 +21,9 @@ export const COLORS = {
   slateBar: '64748B', // Baseline bars
 };
 
-export const FONT = 'Calibri';
+/** Like the page: narrow and heavy titles, normal width text. Both come with Office */
+export const TITLE_FONT = 'Arial Narrow';
+export const FONT = 'Arial';
 
 /** Picks the better / worse / no-change color for a signed number */
 export function signColor(value: number, neutral = COLORS.textMuted): string {
@@ -30,19 +32,27 @@ export function signColor(value: number, neutral = COLORS.textMuted): string {
   return neutral;
 }
 
-/** Dark background, title, subtitle, divider and numbered footer */
+/** What every slide after the cover repeats */
+export interface DeckInfo {
+  totalSlides: number;
+  dateStamp: string;
+  /** Discount, trade spend and retailer picked on the page */
+  promo: string;
+}
+
+/** Dark background, the chosen promo, title, subtitle, divider and numbered footer */
 export function applyContentChrome(
   slide: PptxGenJS.Slide,
   title: string,
   subtitle: string,
   slideNumber: number,
-  totalSlides: number,
-  dateStamp: string
+  { totalSlides, dateStamp, promo }: DeckInfo
 ): void {
   const text = { x: 0.55, w: 8.9, fontFace: FONT, margin: 0 };
   slide.background = { color: COLORS.canvas };
-  slide.addText(title, { ...text, y: 0.32, h: 0.42, fontSize: 19.5, bold: true, color: COLORS.textPrimary });
-  slide.addText(subtitle, { ...text, y: 0.72, h: 0.28, fontSize: 10, color: COLORS.textMuted });
+  slide.addText(`Your promo: ${promo}`, { ...text, y: 0.15, h: 0.2, fontSize: 10, bold: true, color: COLORS.sky });
+  slide.addText(title, { ...text, y: 0.36, h: 0.38, fontFace: TITLE_FONT, fontSize: 21, bold: true, color: COLORS.textPrimary });
+  slide.addText(subtitle, { ...text, y: 0.75, h: 0.24, fontSize: 9.5, color: COLORS.textMuted });
   slide.addShape('rect', {
     x: 0.55,
     y: 1.05,

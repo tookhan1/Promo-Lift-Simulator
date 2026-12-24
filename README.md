@@ -11,7 +11,7 @@ Open the simulator directly in your browser—no downloads, coding, or setup nee
 
 `https://cpg-promo-lift-margin-simulator.ai.studio`
 
-From there, you can adjust the **Promo Discount %** and **Trade Spend ($)** sliders, test quick scenarios, inspect each SKU's **Price Elasticity** curve, upload your own CSV file, and export an Excel report, a CSV data file, or a PowerPoint deck.
+From there, you can adjust the **Promo Discount %** and **Trade Spend ($)** sliders, test quick scenarios, inspect each SKU's **Price Elasticity** curve, upload your own CSV file, and export an Excel report or a PowerPoint deck.
 
 [![CPG Promo Simulator Preview](images/cpg-promo-lift-simulator.png)](https://cpg-promo-lift-margin-simulator.ai.studio)
 
@@ -31,10 +31,10 @@ CPG analysts typically run promo what-if scenarios across static Excel tabs that
 - **Retailer Revenue Comparison & Cross-Filtering:** Bar chart comparing Baseline vs. Promo Revenue across accounts; click any retailer to filter the whole page.
 - **Price Elasticity & Margin Curve:** Evaluates any SKU from 0% to 40% discount with live break-even (vs no promo) and zero-margin discount callouts, hover readout, and an interactive **`i`** explainer popover covering elasticity theory, benchmarks, and formulas.
 - **Client CSV Upload & Auto-Cleaning:** Strict-header `.csv` ingestion pipeline (with downloadable template) that strips Excel BOMs, `$`, thousands commas, `%`, trailing `x`, blank rows, and casing inconsistencies. It shows which rows were skipped, replaced, or look suspicious before loading data.
-- **Excel Report Export (`.xlsx`):** A formatted workbook with live formulas and tabs for the summary, SKU detail, retailers, discount curve, optimizer, scenarios and notes. Change the discount or trade spend on the Summary tab and the results recalculate. Product codes stay text, so leading zeros survive.
-- **CSV Data Export:** One clean table with one row per SKU and retailer, for PivotTables, Power BI or pandas. Columns add up to the totals on screen, and the file can be imported back into the simulator.
-- **PowerPoint Executive Deck Export (`.pptx`):** Generates a 7-slide widescreen executive deck client-side via `pptxgenjs`: cover, KPI cards with profit bridge and takeaways, editable retailer and elasticity charts, SKU breakdown, optimizer results, and a side-by-side comparison of the quick scenarios. Saved scenarios add an eighth slide.
-- **Multi-SKU Optimization Solver & Scenario Comparison:** Dedicated **Optimizer & Scenarios** tab that solves for the profit-maximizing discount % per SKU under configurable Margin Floor %, Max Discount Cap %, and Trade Spend Budget Cap constraints (with one-click presets), compares Uniform vs. Optimized results, and saves multiple runs locally for side-by-side comparison and CSV export.
+- **Excel Report Export (`.xlsx`):** A formatted workbook with live formulas and tabs for the summary, raw data, retailers, discount curve, optimizer, scenarios and notes. The Summary tab has two Excel charts, weekly profit by discount and weekly revenue by retailer. Change the discount or trade spend there and the results and charts recalculate.
+- **Raw Data Tab:** One plain table with one row per SKU and retailer, for PivotTables, Power BI or pandas. The other calculated tabs read from it. Product codes stay text, so leading zeros survive. Saved as a CSV, it can be imported back into the simulator.
+- **PowerPoint Executive Deck Export (`.pptx`):** Generates a 7-slide widescreen executive deck client-side via `pptxgenjs`: cover, KPI cards with profit bridge and takeaways, editable retailer and elasticity charts, SKU breakdown, optimizer results, and a side-by-side comparison of the quick scenarios. Saved scenarios add an eighth slide. Every slide names the discount, trade spend and retailer you picked, and the deck only covers that retailer.
+- **Multi-SKU Optimization Solver & Scenario Comparison:** Dedicated **Optimizer & Scenarios** tab that solves for the profit-maximizing discount % per SKU under configurable Margin Floor %, Max Discount Cap %, and Trade Spend Budget Cap constraints (with one-click presets), compares Uniform vs. Optimized results, and saves multiple runs locally for side-by-side comparison. The Scenarios tab of the Excel report lists them all.
 - **Search, Filter & Sort Table:** Client-side SKU search, dynamic category dropdown, clickable column sorting, and live filtered totals.
 - **Explain This Stack Drawer:** Built-in architectural guide translating React, state, and Node.js concepts into plain-English Excel, Power BI, and Python/pandas analogies.
 
@@ -49,6 +49,8 @@ CPG analysts typically run promo what-if scenarios across static Excel tabs that
 ## Importing Your Own Data (CSV Upload)
 
 Click **Import CSV** inside the app to upload a `.csv` file with your own SKUs (or download the built-in template). 
+
+To load an exported report back in, open its **Raw data** tab in Excel, choose **File > Save As > CSV UTF-8**, and import that file. Excel saves only the tab that is open. The simulator reads the first nine columns and works out the rest again.
 
 Your file must include these **8 required column headers** (column order does not matter; extra spaces and capitalization are cleaned automatically):
 
@@ -133,12 +135,13 @@ To run or customize a local copy on your computer, you only need **Node.js (LTS)
     │   ├── promoMath.ts                   # Pure formulas, aggregations, profit curve & verdict
     │   ├── chartScale.ts                  # Round axis numbers and labels for the charts
     │   ├── csvIngest.ts                   # Strict-header CSV parser, validator, cleaner & template builder
-    │   ├── exportCsv.ts                   # CSV exports: SKU data and saved scenarios
-    │   ├── exportWorkbook.ts              # Excel report: tabs, columns and formulas
+    │   ├── download.ts                    # Saves a file from the browser
+    │   ├── exportWorkbook.ts              # Excel report: tabs, columns, formulas and charts
     │   ├── xlsx.ts                        # Small Excel file writer used by the report
+    │   ├── xlsxCharts.ts                  # Excel charts that follow the cells they point to
     │   ├── exportDeck.ts                  # Client-side PowerPoint (.pptx) deck: slides 1 to 5
     │   ├── deckScenarioSlides.ts          # Deck slides 6 to 8: optimizer, benchmarks, saved scenarios
-    │   ├── deckTheme.ts                   # Deck colors, header, footer, KPI cards and table cells
+    │   ├── deckTheme.ts                   # Deck colors, fonts, header, footer, KPI cards and table cells
     │   └── optimizer.ts                   # Constrained Multi-SKU optimization solver & scenario benchmarks
     ├── hooks/useElementWidth.ts           # Lets charts draw at real size on any screen
     ├── hooks/useTheme.ts                  # Dark or light mode, saved in the browser

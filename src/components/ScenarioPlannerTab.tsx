@@ -9,9 +9,8 @@
  */
 
 import { type ReactNode, useMemo, useState } from 'react';
-import { BookmarkPlus, Check, Download, Trash2 } from 'lucide-react';
+import { BookmarkPlus, Check, Trash2 } from 'lucide-react';
 import { skuRowKey, type SKU } from '../data/skus.ts';
-import { buildScenariosCsv, downloadCsvFile } from '../utils/exportCsv.ts';
 import {
   CONSTRAINT_PRESETS,
   runMultiSkuOptimization,
@@ -129,45 +128,6 @@ export function ScenarioPlannerTab({
       totalRoiPct: optimizedSummary.totalRoiPct,
     });
     flashNotice('Saved optimized mix');
-  };
-
-  const handleExportScenariosCsv = () => {
-    const liveCurrent: SavedScenario = {
-      id: 'live-current',
-      name: 'Current Simulator (Live)',
-      createdAt: formatDateStamp(),
-      mode: 'Uniform',
-      retailerLabel,
-      discountLabel: `${currentDiscountPct}%`,
-      discountPctNumeric: currentDiscountPct,
-      tradeSpend: currentTradeSpend,
-      skuCount: currentSummary.skuCount,
-      incrementalUnits: currentSummary.incrementalUnits,
-      promoRevenue: currentSummary.promoRevenue,
-      promoMarginPct: currentSummary.promoMarginPct,
-      netIncrementalProfit: currentSummary.netIncrementalProfit,
-      roiPct: currentSummary.roiPct,
-      totalRoiPct: currentSummary.totalRoiPct,
-    };
-    const liveOptimized: SavedScenario = {
-      id: 'live-optimized',
-      name: `Optimized Mix (Live · ${constraints.marginFloorPct}% floor)`,
-      createdAt: formatDateStamp(),
-      mode: 'Optimized Mix',
-      retailerLabel,
-      discountLabel: `Mix (avg ${weightedAvgDiscountPct}%)`,
-      discountPctNumeric: weightedAvgDiscountPct,
-      tradeSpend: optimizedSummary.tradeSpend,
-      skuCount: optimizedSummary.skuCount,
-      incrementalUnits: optimizedSummary.incrementalUnits,
-      promoRevenue: optimizedSummary.promoRevenue,
-      promoMarginPct: optimizedSummary.promoMarginPct,
-      netIncrementalProfit: optimizedSummary.netIncrementalProfit,
-      roiPct: optimizedSummary.roiPct,
-      totalRoiPct: optimizedSummary.totalRoiPct,
-    };
-    const allRows = [liveCurrent, liveOptimized, ...savedScenarios];
-    downloadCsvFile(buildScenariosCsv(allRows), `CPG Promo Scenarios ${formatDateStamp()}.csv`);
   };
 
   // Identify highest Net Profit among saved scenarios (for subtle "Best Profit" note)
@@ -479,14 +439,11 @@ export function ScenarioPlannerTab({
                     )}
                     {savedNotice === 'Saved current run' ? 'Promo saved' : 'Save your promo'}
                   </Button>
-                  <Button onClick={handleExportScenariosCsv}>
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    Export CSV
-                  </Button>
                 </div>
               }
             >
-              Compare runs side by side. They are kept in this browser only.
+              Compare runs side by side. They are kept in this browser only. Export Excel on the
+              Simulator tab puts them in its Scenarios tab.
             </SectionHeading>
 
             {savedScenarios.length === 0 ? (

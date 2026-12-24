@@ -21,12 +21,13 @@ import {
 import { skuRowKey, type SKU } from '../data/skus.ts';
 import {
   buildCsvTemplate,
+  decodeCsvFile,
   OPTIONAL_CSV_HEADERS,
   parseAndCleanSkuCsv,
   REQUIRED_CSV_HEADERS,
   type CsvImportReport,
 } from '../utils/csvIngest.ts';
-import { downloadCsvFile } from '../utils/exportCsv.ts';
+import { downloadCsvFile } from '../utils/download.ts';
 import { formatCurrency, formatInteger } from '../utils/promoMath.ts';
 
 interface DataImportModalProps {
@@ -78,7 +79,7 @@ export function DataImportModal({
 
   const processFile = async (file: File) => {
     setSelectedFileName(file.name);
-    const text = await file.text();
+    const text = decodeCsvFile(await file.arrayBuffer());
     const parsed = parseAndCleanSkuCsv(text);
     setReport(parsed);
   };
@@ -206,6 +207,9 @@ export function DataImportModal({
             <p className="text-sm text-steel mt-1">
               Auto-cleans $, thousands commas, %, blank rows, and casing. If a SKU repeats at
               the same retailer, the latest row is kept. Files never leave your browser.
+            </p>
+            <p className="text-sm text-steel mt-2">
+              From the Excel report: open the Raw data tab, then save it as CSV UTF-8.
             </p>
           </div>
 

@@ -26,7 +26,14 @@ import {
   addSavedScenariosSlide,
   type PlanningSlideContext,
 } from './deckScenarioSlides.ts';
-import { addKpiCards, applyContentChrome, COLORS, FONT } from './deckTheme.ts';
+import {
+  addKpiCards,
+  applyContentChrome,
+  COLORS,
+  type DeckInfo,
+  FONT,
+  TITLE_FONT,
+} from './deckTheme.ts';
 import { type ReportOptions } from './exportWorkbook.ts';
 import { runMultiSkuOptimization } from './optimizer.ts';
 import {
@@ -40,18 +47,16 @@ import {
   formatSignedInteger,
   formatSignedPercent,
   getDiscountThresholds,
+  groupByRetailer,
   type PortfolioSummary,
-  type RetailerComparison,
 } from './promoMath.ts';
 
 export interface ExportDeckOptions extends ReportOptions {
-  /** All retailers grouped (matches the dashboard bar chart) */
-  retailerData: RetailerComparison[];
   /** Selected SKU for Slide 4 Price Elasticity & Margin curve */
   selectedSku: SKU;
 }
 
-/** Short, dated filename matching the CSV exports */
+/** Short, dated filename matching the Excel report */
 export function buildExportDeckFilename(date: Date = new Date()): string {
   return `CPG Promo Simulator Deck ${formatDateStamp(date)}.pptx`;
 }
@@ -89,7 +94,6 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     rows,
     filteredSkus,
     summary,
-    retailerData,
     selectedSku,
     retailerLabel,
     discountPct,
@@ -105,12 +109,20 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     (preset) => preset.discountPct === discountPct && preset.tradeSpend === tradeSpend
   );
   const optimization = runMultiSkuOptimization(filteredSkus, discountPct, tradeSpend, constraints);
+  // From the rows in view, so a deck for one retailer never shows the others
+  const retailerData = groupByRetailer(rows, [...new Set(rows.map((row) => row.retailer))]);
+  const info: DeckInfo = {
+    totalSlides,
+    dateStamp,
+    promo: [`${discountPct}% off`, `${formatCurrency(tradeSpend)} trade spend`, retailerLabel].join('  ·  '),
+  };
   const pptx = new PptxGenJS();
 
   pptx.layout = 'LAYOUT_16x9'; // 10" x 5.625"
   pptx.author = 'CPG Promo Lift & Margin Simulator';
   pptx.subject = `Trade Promotion Executive Summary — ${retailerLabel}`;
   pptx.title = `CPG Promo Simulator Deck (${dateStamp})`;
+  pptx.theme = { headFontFace: TITLE_FONT, bodyFontFace: FONT }; // Fonts of text added later
 
   /* -------------------------------------------------------------------------
    * SLIDE 1: EXECUTIVE COVER
@@ -146,7 +158,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     y: 1.72,
     w: 8.6,
     h: 1.45,
-    fontFace: FONT,
+    fontFace: TITLE_FONT,
     fontSize: 40,
     bold: true,
     color: COLORS.textPrimary,
@@ -155,7 +167,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
   });
 
   cover.addText(
-    `Scenario review, price elasticity, multi-SKU optimization and benchmarks for ${retailerLabel}`,
+    `Scenario review, price elasticity, optimizer and benchmarks for ${retailerLabel} (${summary.skuCount} SKUs)`,
     {
       x: 0.7,
       y: 3.28,
@@ -168,23 +180,27 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     }
   );
 
-  // Clean horizontal metadata bar near the bottom of the cover
+  // The promo picked on the page, large enough to read from the back of the room
   cover.addShape('roundRect', {
     x: 0.7,
-    y: 4.18,
+    y: 3.98,
     w: 8.6,
-    h: 0.86,
+    h: 1.06,
     rectRadius: 0.08,
     fill: { color: COLORS.surface },
     line: { color: COLORS.border, width: 0.75 },
   });
 
   const coverMeta = [
-    { label: 'Retailer Scope', value: retailerLabel },
-    { label: 'Active Scenario', value: activePreset?.label ?? 'Custom' },
-    { label: 'Discount / Spend', value: `${discountPct}% · ${formatCurrency(tradeSpend)}` },
-    { label: 'SKUs Analyzed', value: `${summary.skuCount}` },
-    { label: 'Report Date', value: dateStamp },
+    { label: 'Discount', value: `${discountPct}% off`, fontSize: 24, color: COLORS.sky },
+    { label: 'Trade Spend', value: formatCurrency(tradeSpend), fontSize: 24, color: COLORS.textPrimary },
+    { label: 'Retailer', value: retailerLabel, fontSize: 14, color: COLORS.textPrimary },
+    {
+      label: 'Scenario',
+      value: activePreset?.label ?? 'Custom',
+      fontSize: 14,
+      color: COLORS.textPrimary,
+    },
   ];
 
   coverMeta.forEach((item, idx) => {
@@ -192,23 +208,23 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     const x = 0.7 + idx * colW + 0.16;
     cover.addText(item.label, {
       x,
-      y: 4.33,
+      y: 4.1,
       w: colW - 0.25,
       h: 0.22,
       fontFace: FONT,
-      fontSize: 8.5,
+      fontSize: 9.5,
       color: COLORS.textMuted,
       margin: 0,
     });
     cover.addText(item.value, {
       x,
-      y: 4.55,
+      y: 4.34,
       w: colW - 0.25,
-      h: 0.34,
+      h: 0.56,
       fontFace: FONT,
-      fontSize: 11.2,
+      fontSize: item.fontSize,
       bold: true,
-      color: COLORS.textPrimary,
+      color: item.color,
       margin: 0,
     });
   });
@@ -216,7 +232,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
   const dataLabel = customDataSource
     ? `Source: Uploaded CSV (${customDataSource})  ·  All figures modeled locally`
     : 'Source: Synthetic sample CPG dataset (Walmart, Target, Kroger)';
-  cover.addText(dataLabel, {
+  cover.addText(`${dataLabel}  ·  Exported ${dateStamp}`, {
     x: 0.7,
     y: 5.22,
     w: 8.6,
@@ -236,8 +252,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     buildExecutiveHeadline(summary, discountPct, retailerLabel),
     `Portfolio KPIs and weekly gross profit reconciliation for ${retailerLabel} (${summary.skuCount} SKUs)`,
     2,
-    totalSlides,
-    dateStamp
+    info
   );
 
   const marginDeltaPts = summary.promoMarginPct - summary.baselineMarginPct;
@@ -285,7 +300,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     y: 2.74,
     w: 4.5,
     h: 0.3,
-    fontFace: FONT,
+    fontFace: TITLE_FONT,
     fontSize: 12,
     bold: true,
     color: COLORS.textPrimary,
@@ -395,7 +410,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     y: 2.88,
     w: 3.4,
     h: 0.28,
-    fontFace: FONT,
+    fontFace: TITLE_FONT,
     fontSize: 12,
     bold: true,
     color: COLORS.textPrimary,
@@ -421,7 +436,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
   slide2.addText(
     takeaways.map((text) => ({
       text,
-      options: { bullet: true, breakLine: true, paraSpaceAfter: 5 },
+      options: { bullet: { indent: 10 }, breakLine: true, paraSpaceAfter: 5 },
     })),
     {
       x: 5.86,
@@ -442,11 +457,12 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
   const slide3 = pptx.addSlide();
   applyContentChrome(
     slide3,
-    'Baseline vs. Promo Revenue by Retailer',
+    retailerData.length === 1
+      ? `Baseline vs. Promo Revenue at ${retailerData[0].retailer}`
+      : 'Baseline vs. Promo Revenue by Retailer',
     `Weekly gross revenue across ${retailerData.length} retail account${retailerData.length === 1 ? '' : 's'} at ${discountPct}% simulated discount`,
     3,
-    totalSlides,
-    dateStamp
+    info
   );
 
   const barChartSeries = [
@@ -469,6 +485,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     h: 3.7,
     barDir: 'col',
     barGrouping: 'clustered',
+    ...(retailerData.length === 1 ? { barGapWidthPct: 300 } : {}), // One retailer: no giant bars
     chartColors: [COLORS.slateBar, COLORS.sky],
     showLegend: true,
     legendPos: 't',
@@ -557,7 +574,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     y: 1.28,
     w: 3.25,
     h: 0.28,
-    fontFace: FONT,
+    fontFace: TITLE_FONT,
     fontSize: 11.5,
     bold: true,
     color: COLORS.textPrimary,
@@ -591,8 +608,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     `Price Elasticity Curve: ${selectedSku.name}`,
     `${selectedSku.id} · ${selectedSku.retailer} · Gross margin % across 0%–40% discount (before portfolio trade spend)`,
     4,
-    totalSlides,
-    dateStamp
+    info
   );
 
   const lineSeries = [
@@ -661,7 +677,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     y: 1.38,
     w: 2.3,
     h: 0.26,
-    fontFace: FONT,
+    fontFace: TITLE_FONT,
     fontSize: 11,
     bold: true,
     color: COLORS.textPrimary,
@@ -726,7 +742,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     y: 4.04,
     w: 2.3,
     h: 0.24,
-    fontFace: FONT,
+    fontFace: TITLE_FONT,
     fontSize: 9.5,
     bold: true,
     color: COLORS.textPrimary,
@@ -761,11 +777,10 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     slide5,
     'SKU-Level Breakdown',
     isTruncated
-      ? `Top ${maxTableRows} of ${rows.length} SKUs by promo revenue (${retailerLabel} · ${discountPct}% discount). Use the Excel or CSV export for all rows.`
+      ? `Top ${maxTableRows} of ${rows.length} SKUs by promo revenue (${retailerLabel} · ${discountPct}% discount). The Excel report has every row.`
       : `${rows.length} SKU${rows.length === 1 ? '' : 's'} at ${discountPct}% simulated promo discount. Gross Margin % is before portfolio trade spend.`,
     5,
-    totalSlides,
-    dateStamp
+    info
   );
 
   const headerStyle = {
@@ -882,8 +897,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
    * ------------------------------------------------------------------------- */
   const planning: PlanningSlideContext = {
     pptx,
-    totalSlides,
-    dateStamp,
+    ...info,
     filteredSkus,
     summary,
     retailerLabel,

@@ -1,0 +1,7 @@
+﻿SKU ID,SKU Name,Category,Retailer,Base Price,Unit Cost,Baseline Weekly Units,Lift Multiplier,Planned Discount Pct,Promo Discount Pct,Promo Price,Unit Lift Pct,Promo Units,Incremental Units,Baseline Revenue,Promo Revenue,Incremental Revenue,Baseline Gross Profit,Promo Gross Profit,Incremental Gross Profit,Price Discount Cost,Trade Spend Share,Net Incremental Profit,Baseline Margin Pct,Promo Margin Pct,Break-even Discount Pct
+SKU-101,Sparkling Berry Soda 12pk,Beverages,Walmart,6.49,2.75,4200,3.60,15,15,5.5165,54.00,6468,2268,27258.00,35680.72,8422.72,15708.00,17893.72,2185.72,6296.60,822.87,1362.85,57.63,50.15,29.85
+SKU-102,Organic Rolled Oats 32oz,Breakfast,Walmart,5.99,2.65,2800,2.80,10,15,5.0915,42.00,3976,1176,16772.00,20243.80,3471.80,9352.00,9707.40,355.40,3572.44,506.32,-150.92,55.76,47.95,20.05
+SKU-201,Kettle Sea Salt Chips 8oz,Snacks,Target,4.79,1.95,3100,4.00,20,15,4.0715,60.00,4960,1860,14849.00,20194.64,5345.64,8804.00,10522.64,1718.64,3563.76,448.27,1270.37,59.29,52.11,34.29
+SKU-202,Cold Brew Concentrate 32oz,Beverages,Target,8.99,3.60,1650,3.40,15,15,7.6415,51.00,2492,842,14833.50,19042.62,4209.12,8893.50,10071.42,1177.92,3360.46,447.80,730.12,59.96,52.89,30.54
+SKU-301,Greek Vanilla Yogurt 24oz,Dairy,Kroger,5.49,2.40,2400,3.20,15,15,4.6665,48.00,3552,1152,13176.00,16575.41,3399.41,7416.00,8050.61,634.61,2925.07,397.76,236.85,56.28,48.57,25.03
+SKU-302,Crunchy Almond Butter 16oz,Pantry,Kroger,9.99,4.45,1250,3.80,10,15,8.4915,57.00,1963,713,12487.50,16668.81,4181.31,6925.00,7933.46,1008.46,2941.56,376.98,631.48,55.46,47.59,29.14

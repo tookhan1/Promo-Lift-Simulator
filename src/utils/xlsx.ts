@@ -4,11 +4,12 @@
  * ============================================================================
  * An .xlsx file is a ZIP folder of small XML files. This writes only the parts
  * the report needs: typed cells, formulas, number formats, column widths, frozen
- * headers, input limits and named Excel tables. It knows nothing about promos;
- * exportWorkbook.ts decides what goes in the file.
+ * headers, input limits, named Excel tables and charts (xlsxCharts.ts). It knows nothing
+ * about promos; exportWorkbook.ts decides what goes in the file.
  */
 
 import JSZip from 'jszip';
+import { type Chart, chartXml, drawingXml, type ReadCell } from './xlsxCharts.ts';
 
 export interface CellStyle {
   bold?: boolean;
@@ -50,6 +51,9 @@ export interface Sheet {
   inputLimits?: Array<{ cell: string; min: number; max: number; message: string }>;
   /** Cell ranges whose numbers show green above zero and red below zero */
   signColors?: string[];
+  /** Cells that turn yellow when an Excel test is true, written for the first row of the range */
+  highlight?: { range: string; when: string };
+  charts?: Chart[];
 }
 
 export interface WorkbookContent {
@@ -68,6 +72,7 @@ const CONTENT = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
 const DEFAULT_COLOR = '1E293B';
 const GAIN_COLOR = '047857';
 const LOSS_COLOR = 'BE123C';
+const HIGHLIGHT_COLOR = 'FEF08A';
 
 /** Escapes text and drops control characters, which would make Excel reject the file */
 function escapeXml(text: string): string {
@@ -140,7 +145,12 @@ function createStyles() {
       combinations,
     )}<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>${list(
       'dxfs',
-      [GAIN_COLOR, LOSS_COLOR].map((color) => `<dxf><font><color rgb="FF${color}"/></font></dxf>`),
+      [
+        ...[GAIN_COLOR, LOSS_COLOR].map(
+          (color) => `<dxf><font><color rgb="FF${color}"/></font></dxf>`,
+        ),
+        `<dxf><fill><patternFill patternType="solid"><bgColor rgb="FF${HIGHLIGHT_COLOR}"/></patternFill></fill></dxf>`,
+      ],
     )}</styleSheet>`;
 
   return { idFor, toXml };
@@ -159,8 +169,16 @@ function cellXml(ref: string, cell: Cell, styleId: number): string {
   return `${open} t="inlineStr"><is><t xml:space="preserve">${escapeXml(value!)}</t></is></c>`;
 }
 
+/** What a tab points to in other files. The position in this list is its "rId" number */
+const linkedParts = (sheet: Sheet) => [
+  ...(sheet.table ? (['table'] as const) : []),
+  ...(sheet.charts?.length ? (['drawing'] as const) : []),
+];
+const linkId = (sheet: Sheet, part: 'table' | 'drawing') =>
+  `rId${linkedParts(sheet).indexOf(part) + 1}`;
+
 function sheetXml(sheet: Sheet, isFirst: boolean, idFor: (style?: CellStyle) => number): string {
-  const { rows, table } = sheet;
+  const { rows, table, highlight, signColors = [] } = sheet;
   const lastColumn = columnLetter(sheet.widths.length - 1);
   const frozenRows = table ? 1 : 0;
   const frozenColumns = sheet.freezeColumns ?? 0;
@@ -195,12 +213,15 @@ function sheetXml(sheet: Sheet, isFirst: boolean, idFor: (style?: CellStyle) => 
     '<sheetFormatPr defaultRowHeight="18" customHeight="1"/>',
     `<cols>${sheet.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`,
     `<sheetData>${data}</sheetData>`,
-    ...(sheet.signColors ?? []).map((range, i) => {
+    ...signColors.map((range, i) => {
       const cell = range.split(/[: ]/)[0];
       const rule = (dxf: number, test: string) =>
         `<cfRule type="expression" dxfId="${dxf}" priority="${i * 2 + dxf + 1}"><formula>AND(ISNUMBER(${cell}),${cell}${escapeXml(test)})</formula></cfRule>`;
       return `<conditionalFormatting sqref="${range}">${rule(0, '>0')}${rule(1, '<0')}</conditionalFormatting>`;
     }),
+    highlight
+      ? `<conditionalFormatting sqref="${highlight.range}"><cfRule type="expression" dxfId="2" priority="${signColors.length * 2 + 1}"><formula>${escapeXml(highlight.when)}</formula></cfRule></conditionalFormatting>`
+      : '',
     limits.length > 0
       ? `<dataValidations count="${limits.length}">${limits
           .map(
@@ -214,7 +235,10 @@ function sheetXml(sheet: Sheet, isFirst: boolean, idFor: (style?: CellStyle) => 
     codeColumns.length > 0
       ? `<ignoredErrors>${codeColumns.map((c) => `<ignoredError sqref="${c}2:${c}${rows.length}" numberStoredAsText="1"/>`).join('')}</ignoredErrors>`
       : '',
-    table ? '<tableParts count="1"><tablePart r:id="rId1"/></tableParts>' : '',
+    sheet.charts?.length ? `<drawing r:id="${linkId(sheet, 'drawing')}"/>` : '',
+    table
+      ? `<tableParts count="1"><tablePart r:id="${linkId(sheet, 'table')}"/></tableParts>`
+      : '',
     '</worksheet>',
   ].join('');
 }
@@ -245,11 +269,13 @@ export async function buildXlsx({ title, sheets, names }: WorkbookContent): Prom
   const styles = createStyles();
   const sheetFiles = sheets.map((sheet, i) => sheetXml(sheet, i === 0, styles.idFor));
   const tableSheets = sheets.filter((sheet) => sheet.table);
+  const chartSheets = sheets.filter((sheet) => sheet.charts?.length);
+  const charts = chartSheets.flatMap((sheet) => sheet.charts!);
   const quoted = (name: string) => `'${name.replace(/'/g, "''")}'`;
 
   zip.file(
     '[Content_Types].xml',
-    `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CONTENT}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${CONTENT}.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${CONTENT}.worksheet+xml"/>`).join('')}${tableSheets.map((_, i) => `<Override PartName="/xl/tables/table${i + 1}.xml" ContentType="${CONTENT}.table+xml"/>`).join('')}</Types>`,
+    `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CONTENT}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${CONTENT}.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${CONTENT}.worksheet+xml"/>`).join('')}${tableSheets.map((_, i) => `<Override PartName="/xl/tables/table${i + 1}.xml" ContentType="${CONTENT}.table+xml"/>`).join('')}${chartSheets.map((_, i) => `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`).join('')}${charts.map((_, i) => `<Override PartName="/xl/charts/chart${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`).join('')}</Types>`,
   );
   zip.file(
     '_rels/.rels',
@@ -293,10 +319,41 @@ export async function buildXlsx({ title, sheets, names }: WorkbookContent): Prom
   sheetFiles.forEach((xml, i) => zip.file(`xl/worksheets/sheet${i + 1}.xml`, xml));
   tableSheets.forEach((sheet, i) => {
     zip.file(`xl/tables/table${i + 1}.xml`, tableXml(sheet, i + 1));
+  });
+
+  /** Charts store what their cells hold now, for when Excel does not calculate */
+  const readCell: ReadCell = (name, column, row) => {
+    const cells = sheets.find((sheet) => sheet.name === name)?.rows[row - 1] ?? [];
+    return cells.find((_, c) => columnLetter(c) === column)?.value ?? null;
+  };
+  charts.forEach((chart, i) =>
+    zip.file(`xl/charts/chart${i + 1}.xml`, chartXml(chart, readCell, escapeXml)),
+  );
+  chartSheets.forEach((sheet, i) => {
+    zip.file(`xl/drawings/drawing${i + 1}.xml`, drawingXml(sheet.charts!, escapeXml));
     zip.file(
-      `xl/worksheets/_rels/sheet${sheets.indexOf(sheet) + 1}.xml.rels`,
-      relationships([relationship('rId1', `${DOC_RELS}/table`, `../tables/table${i + 1}.xml`)]),
+      `xl/drawings/_rels/drawing${i + 1}.xml.rels`,
+      relationships(
+        sheet.charts!.map((chart, n) =>
+          relationship(`rId${n + 1}`, `${DOC_RELS}/chart`, `../charts/chart${charts.indexOf(chart) + 1}.xml`),
+        ),
+      ),
     );
+  });
+
+  sheets.forEach((sheet, i) => {
+    const links = linkedParts(sheet).map((part) =>
+      relationship(
+        linkId(sheet, part),
+        `${DOC_RELS}/${part}`,
+        part === 'table'
+          ? `../tables/table${tableSheets.indexOf(sheet) + 1}.xml`
+          : `../drawings/drawing${chartSheets.indexOf(sheet) + 1}.xml`,
+      ),
+    );
+    if (links.length > 0) {
+      zip.file(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, relationships(links));
+    }
   });
 
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });

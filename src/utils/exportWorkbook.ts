@@ -5,8 +5,8 @@
  * The numbers behind the screen and the PowerPoint deck, as a workbook with live
  * formulas. Change the discount or trade spend on the Summary tab and it recalculates.
  *
- *   Summary         inputs, weekly result, return, control totals
- *   SKU detail      one row per SKU and retailer
+ *   Summary         inputs, two charts, weekly result, return, control totals
+ *   Raw data        one row per SKU and retailer. The other tabs calculate from it
  *   Retailers       the same figures by retailer
  *   Discount curve  net incremental profit at every discount from 0% to 40%
  *   Optimizer       best discount per SKU within the limits (values at export)
@@ -19,7 +19,7 @@
 
 import { type SKU } from '../data/skus.ts';
 import { COLORS } from './deckTheme.ts';
-import { downloadBlob } from './exportCsv.ts';
+import { downloadBlob } from './download.ts';
 import {
   buildScenarioBenchmarks,
   type OptimizationConstraints,
@@ -38,6 +38,7 @@ import {
   summarizePortfolio,
 } from './promoMath.ts';
 import { buildXlsx, type Cell, type CellStyle, columnLetter, type Sheet } from './xlsx.ts';
+import { type Chart, type ChartCells } from './xlsxCharts.ts';
 
 export interface ReportOptions {
   /** SKU rows in view, at the current discount */
@@ -64,6 +65,11 @@ const BODY: CellStyle = { lineBelow: 'E2E8F0' };
 /** Blue text marks a typed-in number, black a formula: the usual finance convention */
 const INPUT: CellStyle = { ...BODY, color: '1D4ED8' };
 const NOTE: CellStyle = { italic: true, color: MUTED };
+
+/** Chart colors of the page in light mode: green for the promo, grey for no promo, tag yellow for the choice */
+const CHART_PROMO = '12382F';
+const CHART_NO_PROMO = 'A3B5B2';
+const CHART_CHOSEN = 'FFD21A';
 
 const USD = '$#,##0;-$#,##0';
 const USD_CENTS = '$#,##0.00';
@@ -134,173 +140,190 @@ function tableSheet<T>(
   };
 }
 
-/** Column of the SKU detail table: every row, or only the row the formula is in */
-const allSkus = (column: string) => `SkuDetail[${column}]`;
-const thisSku = (column: string) => `SkuDetail[[#This Row],[${column}]]`;
+/** Column of the raw data table: every row, or only the row the formula is in */
+const allSkus = (column: string) => `RawData[${column}]`;
+const thisSku = (column: string) => `RawData[[#This Row],[${column}]]`;
 
-function skuDetailSheet({ rows, summary, tradeSpend }: ReportOptions): Sheet {
+/** Plain numbers, without $ , or %, so the tab can be saved as a CSV that any tool reads */
+const PLAIN = 'General';
+const PLAIN_UNITS = '0';
+const PLAIN_CENTS = '0.00';
+
+/**
+ * One row per SKU and retailer, and the source of every other calculated tab.
+ * The first nine columns are the import columns (csvIngest.ts), so the tab can be saved as
+ * a CSV and loaded back into the simulator. Keep these names and plain formats:
+ * tests/rawData.test.ts checks them.
+ */
+function rawDataSheet({ rows, summary, tradeSpend }: ReportOptions): Sheet {
   const spendShare = (row: SkuSimulationRow) =>
     summary.baselineRevenue > 0
       ? (tradeSpend * row.baselineRevenue) / summary.baselineRevenue
       : tradeSpend / rows.length;
   const grossProfitChange = (row: SkuSimulationRow) =>
     row.promoGrossProfitBeforeSpend - row.baselineGrossProfit;
-  const breakEven = `(${thisSku('Everyday price')}-${thisSku('Unit cost')})/${thisSku('Everyday price')}-1/${thisSku('Elasticity')}`;
+  const breakEven = `(${thisSku('Base Price')}-${thisSku('Unit Cost')})/${thisSku('Base Price')}-1/${thisSku('Lift Multiplier')}`;
 
   const columns: ReportColumn<SkuSimulationRow>[] = [
+    // Import columns
     { name: 'SKU ID', width: 15, format: TEXT, value: (r) => r.id },
-    { name: 'SKU name', width: 30, value: (r) => r.name },
+    { name: 'SKU Name', width: 30, value: (r) => r.name },
     { name: 'Category', width: 13, value: (r) => r.category },
     { name: 'Retailer', width: 13, value: (r) => r.retailer },
     {
-      name: 'Everyday price',
-      width: 11,
-      format: USD_CENTS,
+      name: 'Base Price',
+      width: 10,
+      format: PLAIN_CENTS,
       style: INPUT,
       value: (r) => r.basePrice,
     },
-    { name: 'Unit cost', width: 10, format: USD_CENTS, style: INPUT, value: (r) => r.unitCost },
+    { name: 'Unit Cost', width: 10, format: PLAIN_CENTS, style: INPUT, value: (r) => r.unitCost },
     {
-      name: 'Weekly units',
-      width: 10,
-      format: UNITS,
+      name: 'Baseline Weekly Units',
+      width: 12,
+      format: PLAIN_UNITS,
       style: INPUT,
       value: (r) => r.baselineWeeklyUnits,
     },
     {
-      name: 'Elasticity',
-      width: 11,
-      format: '0.0#"x"',
+      name: 'Lift Multiplier',
+      width: 10,
+      format: PLAIN_CENTS,
       style: INPUT,
       value: (r) => r.liftMultiplier,
     },
     {
-      name: 'Planned discount',
-      width: 11,
-      format: PCT_1,
+      name: 'Planned Discount Pct',
+      width: 12,
+      format: PLAIN,
       style: INPUT,
-      value: (r) => r.promoDiscountPct / 100,
+      value: (r) => r.promoDiscountPct,
+    },
+    // Results
+    {
+      name: 'Promo Discount Pct',
+      width: 12,
+      format: PLAIN,
+      value: (r) => r.appliedDiscountPct,
+      formula: 'ROUND(Promo_Discount*100,2)',
     },
     {
-      name: 'Promo price',
+      name: 'Promo Price',
       width: 10,
-      format: USD_CENTS,
+      format: '0.0000', // Four decimals, so units × price gives the exact revenue
       value: (r) => r.promoPrice,
-      formula: `${thisSku('Everyday price')}*(1-Promo_Discount)`,
+      formula: `${thisSku('Base Price')}*(1-Promo_Discount)`,
     },
     {
-      name: 'Unit lift',
+      name: 'Unit Lift Pct',
       width: 9,
-      format: PCT_1,
-      value: (r) => r.liftPct,
-      formula: `Promo_Discount*${thisSku('Elasticity')}`,
+      format: PLAIN_CENTS,
+      value: (r) => r.liftPct * 100,
+      formula: `Promo_Discount*${thisSku('Lift Multiplier')}*100`,
     },
     {
-      name: 'Promo units',
+      name: 'Promo Units',
       width: 10,
-      format: UNITS,
+      format: PLAIN_UNITS,
       value: (r) => r.promoUnits,
-      formula: `ROUND(${thisSku('Weekly units')}*(1+${thisSku('Unit lift')}),0)`,
+      formula: `ROUND(${thisSku('Baseline Weekly Units')}*(1+Promo_Discount*${thisSku('Lift Multiplier')}),0)`,
     },
     {
-      name: 'Extra units',
-      width: 10,
-      format: UNITS_CHANGE,
+      name: 'Incremental Units',
+      width: 12,
+      format: PLAIN_UNITS,
       value: (r) => r.incrementalUnits,
-      formula: `${thisSku('Promo units')}-${thisSku('Weekly units')}`,
+      formula: `${thisSku('Promo Units')}-${thisSku('Baseline Weekly Units')}`,
     },
     {
-      name: 'Everyday revenue',
-      width: 11,
-      format: USD,
+      name: 'Baseline Revenue',
+      width: 12,
+      format: PLAIN_CENTS,
       value: (r) => r.baselineRevenue,
-      formula: `${thisSku('Weekly units')}*${thisSku('Everyday price')}`,
+      formula: `${thisSku('Baseline Weekly Units')}*${thisSku('Base Price')}`,
     },
     {
-      name: 'Promo revenue',
-      width: 11,
-      format: USD,
+      name: 'Promo Revenue',
+      width: 12,
+      format: PLAIN_CENTS,
       value: (r) => r.promoRevenue,
-      formula: `${thisSku('Promo units')}*${thisSku('Promo price')}`,
+      formula: `${thisSku('Promo Units')}*${thisSku('Promo Price')}`,
     },
     {
-      name: 'Revenue change',
-      width: 11,
-      format: USD_CHANGE,
+      name: 'Incremental Revenue',
+      width: 12,
+      format: PLAIN_CENTS,
       signed: true,
       value: (r) => r.revenueLift,
-      formula: `${thisSku('Promo revenue')}-${thisSku('Everyday revenue')}`,
+      formula: `${thisSku('Promo Revenue')}-${thisSku('Baseline Revenue')}`,
     },
     {
-      name: 'Everyday gross profit',
+      name: 'Baseline Gross Profit',
       width: 13,
-      format: USD,
+      format: PLAIN_CENTS,
       value: (r) => r.baselineGrossProfit,
-      formula: `${thisSku('Weekly units')}*(${thisSku('Everyday price')}-${thisSku('Unit cost')})`,
+      formula: `${thisSku('Baseline Weekly Units')}*(${thisSku('Base Price')}-${thisSku('Unit Cost')})`,
     },
     {
-      name: 'Promo gross profit',
+      name: 'Promo Gross Profit',
       width: 13,
-      format: USD,
+      format: PLAIN_CENTS,
       value: (r) => r.promoGrossProfitBeforeSpend,
-      formula: `${thisSku('Promo units')}*(${thisSku('Promo price')}-${thisSku('Unit cost')})`,
+      formula: `${thisSku('Promo Units')}*(${thisSku('Promo Price')}-${thisSku('Unit Cost')})`,
     },
     {
-      name: 'Gross profit change',
+      name: 'Incremental Gross Profit',
       width: 13,
-      format: USD_CHANGE,
+      format: PLAIN_CENTS,
       signed: true,
       value: grossProfitChange,
-      formula: `${thisSku('Promo gross profit')}-${thisSku('Everyday gross profit')}`,
+      formula: `${thisSku('Promo Gross Profit')}-${thisSku('Baseline Gross Profit')}`,
     },
     {
-      name: 'Price discount cost',
+      name: 'Price Discount Cost',
       width: 13,
-      format: USD,
+      format: PLAIN_CENTS,
       value: (r) => r.markdownCost,
-      formula: `${thisSku('Promo units')}*(${thisSku('Everyday price')}-${thisSku('Promo price')})`,
+      formula: `${thisSku('Promo Units')}*(${thisSku('Base Price')}-${thisSku('Promo Price')})`,
     },
     {
-      name: 'Trade spend share',
+      name: 'Trade Spend Share',
       width: 12,
-      format: USD,
+      format: PLAIN_CENTS,
       value: spendShare,
-      formula: `IF(SUM(${allSkus('Everyday revenue')})=0,Trade_Spend/ROWS(${allSkus('SKU ID')}),Trade_Spend*${thisSku('Everyday revenue')}/SUM(${allSkus('Everyday revenue')}))`,
+      formula: `IF(SUM(${allSkus('Baseline Revenue')})=0,Trade_Spend/ROWS(${allSkus('SKU ID')}),Trade_Spend*${thisSku('Baseline Revenue')}/SUM(${allSkus('Baseline Revenue')}))`,
     },
     {
-      name: 'Net incremental profit',
-      width: 15,
-      format: USD_CHANGE,
+      name: 'Net Incremental Profit',
+      width: 18,
+      format: PLAIN_CENTS,
       signed: true,
       value: (r) => grossProfitChange(r) - spendShare(r),
-      formula: `${thisSku('Gross profit change')}-${thisSku('Trade spend share')}`,
+      formula: `${thisSku('Incremental Gross Profit')}-${thisSku('Trade Spend Share')}`,
     },
     {
-      name: 'Everyday margin',
-      width: 10,
-      format: PCT_1,
-      value: (r) => r.baseMarginPct / 100,
-      formula: `IF(${thisSku('Everyday revenue')}=0,0,${thisSku('Everyday gross profit')}/${thisSku('Everyday revenue')})`,
+      name: 'Baseline Margin Pct',
+      width: 11,
+      format: PLAIN_CENTS,
+      value: (r) => r.baseMarginPct,
+      formula: `IF(${thisSku('Baseline Revenue')}=0,0,${thisSku('Baseline Gross Profit')}/${thisSku('Baseline Revenue')}*100)`,
     },
     {
-      name: 'Promo margin',
-      width: 10,
-      format: PCT_1,
-      value: (r) => r.promoMarginPctBeforeSpend / 100,
-      formula: `IF(${thisSku('Promo revenue')}=0,0,${thisSku('Promo gross profit')}/${thisSku('Promo revenue')})`,
+      name: 'Promo Margin Pct',
+      width: 11,
+      format: PLAIN_CENTS,
+      value: (r) => r.promoMarginPctBeforeSpend,
+      formula: `IF(${thisSku('Promo Revenue')}=0,0,${thisSku('Promo Gross Profit')}/${thisSku('Promo Revenue')}*100)`,
     },
     {
-      name: 'Break-even discount',
-      width: 12,
-      format: PCT_1,
-      value: (r) => {
-        const { breakEvenDiscountPct } = getDiscountThresholds(r);
-        return breakEvenDiscountPct === null ? 'None' : breakEvenDiscountPct / 100;
-      },
-      formula: `IF(${thisSku('Elasticity')}=0,"None",IF(${breakEven}>0,${breakEven},"None"))`,
+      name: 'Break-even Discount Pct', // Blank when every discount earns less than no promo
+      width: 13,
+      format: PLAIN_CENTS,
+      value: (r) => getDiscountThresholds(r).breakEvenDiscountPct ?? '',
+      formula: `IF(${thisSku('Lift Multiplier')}=0,"",IF(${breakEven}>0,(${breakEven})*100,""))`,
     },
   ];
-  return tableSheet('SKU detail', 'SkuDetail', columns, rows, 2);
+  return tableSheet('Raw data', 'RawData', columns, rows, 2);
 }
 
 function retailersSheet({ rows, summary, tradeSpend }: ReportOptions): Sheet {
@@ -331,14 +354,14 @@ function retailersSheet({ rows, summary, tradeSpend }: ReportOptions): Sheet {
       width: 13,
       format: USD,
       value: (i) => i.s.baselineRevenue,
-      formula: total('Everyday revenue'),
+      formula: total('Baseline Revenue'),
     },
     {
       name: 'Promo revenue',
       width: 13,
       format: USD,
       value: (i) => i.s.promoRevenue,
-      formula: total('Promo revenue'),
+      formula: total('Promo Revenue'),
     },
     {
       name: 'Revenue change',
@@ -353,7 +376,7 @@ function retailersSheet({ rows, summary, tradeSpend }: ReportOptions): Sheet {
       width: 11,
       format: UNITS_CHANGE,
       value: (i) => i.s.incrementalUnits,
-      formula: total('Extra units'),
+      formula: total('Incremental Units'),
     },
     {
       name: 'Gross profit change',
@@ -361,14 +384,14 @@ function retailersSheet({ rows, summary, tradeSpend }: ReportOptions): Sheet {
       format: USD_CHANGE,
       signed: true,
       value: (i) => i.s.incrementalGrossProfitBeforeSpend,
-      formula: total('Gross profit change'),
+      formula: total('Incremental Gross Profit'),
     },
     {
       name: 'Trade spend share',
       width: 13,
       format: USD,
       value: (i) => i.spendShare,
-      formula: total('Trade spend share'),
+      formula: total('Trade Spend Share'),
     },
     {
       name: 'Net incremental profit',
@@ -385,7 +408,7 @@ function retailersSheet({ rows, summary, tradeSpend }: ReportOptions): Sheet {
 function discountCurveSheet({ filteredSkus, tradeSpend }: ReportOptions): Sheet {
   const thisPoint = (column: string) => `DiscountCurve[[#This Row],[${column}]]`;
   const discount = thisPoint('Discount');
-  const units = `ROUND(${allSkus('Weekly units')}*(1+${discount}*${allSkus('Elasticity')}),0)`;
+  const units = `ROUND(${allSkus('Baseline Weekly Units')}*(1+${discount}*${allSkus('Lift Multiplier')}),0)`;
   const items = Array.from({ length: 41 }, (_, discountPct) => ({
     discountPct,
     s: summarizePortfolio(
@@ -414,7 +437,7 @@ function discountCurveSheet({ filteredSkus, tradeSpend }: ReportOptions): Sheet 
       width: 14,
       format: USD,
       value: (i) => i.s.promoRevenue,
-      formula: `SUMPRODUCT(${units}*${allSkus('Everyday price')})*(1-${discount})`,
+      formula: `SUMPRODUCT(${units}*${allSkus('Base Price')})*(1-${discount})`,
     },
     {
       name: 'Gross profit change',
@@ -422,7 +445,7 @@ function discountCurveSheet({ filteredSkus, tradeSpend }: ReportOptions): Sheet 
       format: USD_CHANGE,
       signed: true,
       value: (i) => i.s.incrementalGrossProfitBeforeSpend,
-      formula: `SUMPRODUCT(${units}*(${allSkus('Everyday price')}*(1-${discount})-${allSkus('Unit cost')}))-SUM(${allSkus('Everyday gross profit')})`,
+      formula: `SUMPRODUCT(${units}*(${allSkus('Base Price')}*(1-${discount})-${allSkus('Unit Cost')}))-SUM(${allSkus('Baseline Gross Profit')})`,
     },
     {
       name: 'Net incremental profit',
@@ -439,7 +462,13 @@ function discountCurveSheet({ filteredSkus, tradeSpend }: ReportOptions): Sheet 
       formula: `IF(${thisPoint('Net incremental profit')}>0,"Yes","No")`,
     },
   ];
-  return tableSheet('Discount curve', 'DiscountCurve', columns, items);
+  return {
+    ...tableSheet('Discount curve', 'DiscountCurve', columns, items),
+    highlight: {
+      range: `A2:${columnLetter(columns.length - 1)}${items.length + 1}`,
+      when: 'ROUND($A2-Promo_Discount,4)=0',
+    },
+  };
 }
 
 type Optimization = ReturnType<typeof runMultiSkuOptimization>;
@@ -482,7 +511,7 @@ function optimizerSheet({ discountPct }: ReportOptions, optimization: Optimizati
 }
 
 function scenariosSheet(options: ReportOptions, optimization: Optimization): Sheet {
-  const { filteredSkus, summary, discountPct, savedScenarios, retailerLabel } = options;
+  const { filteredSkus, summary, discountPct, tradeSpend, savedScenarios, retailerLabel } = options;
   const types = {
     quick: 'Quick scenario',
     current: 'Current run',
@@ -493,8 +522,14 @@ function scenariosSheet(options: ReportOptions, optimization: Optimization): She
   const items = [
     ...buildScenarioBenchmarks(filteredSkus, { discountPct, summary }, optimization).map((b) => ({
       name: b.label,
-      type: types[b.kind],
+      type:
+        b.kind === 'quick' &&
+        b.discountPct === discountPct &&
+        b.summary.tradeSpend === tradeSpend
+          ? 'Quick scenario, current run'
+          : types[b.kind],
       view: retailerLabel,
+      skus: b.summary.skuCount,
       discount: b.discountPct / 100,
       tradeSpend: b.summary.tradeSpend,
       extraUnits: b.summary.incrementalUnits,
@@ -502,12 +537,14 @@ function scenariosSheet(options: ReportOptions, optimization: Optimization): She
       margin: b.summary.promoMarginPct / 100,
       net: b.summary.netIncrementalProfit,
       roi: ratio(b.summary.totalRoiPct),
+      roiOnSpend: ratio(b.summary.roiPct),
       savedOn: null as string | null,
     })),
     ...savedScenarios.map((sc) => ({
       name: sc.name,
       type: sc.mode === 'Uniform' ? 'Saved' : 'Saved mix, average discount',
       view: sc.retailerLabel,
+      skus: sc.skuCount,
       discount: sc.discountPctNumeric / 100,
       tradeSpend: sc.tradeSpend,
       extraUnits: sc.incrementalUnits,
@@ -515,6 +552,7 @@ function scenariosSheet(options: ReportOptions, optimization: Optimization): She
       margin: sc.promoMarginPct / 100,
       net: sc.netIncrementalProfit,
       roi: ratio(sc.totalRoiPct),
+      roiOnSpend: ratio(sc.roiPct),
       savedOn: sc.createdAt as string | null,
     })),
   ];
@@ -523,6 +561,7 @@ function scenariosSheet(options: ReportOptions, optimization: Optimization): She
     { name: 'Scenario', width: 32, value: (i) => i.name },
     { name: 'Type', width: 27, value: (i) => i.type },
     { name: 'Retailer view', width: 15, value: (i) => i.view },
+    { name: 'SKUs', width: 8, format: UNITS, value: (i) => i.skus },
     { name: 'Discount', width: 10, format: PCT, value: (i) => i.discount },
     { name: 'Trade spend', width: 11, format: USD, value: (i) => i.tradeSpend },
     { name: 'Extra units', width: 11, format: UNITS_CHANGE, value: (i) => i.extraUnits },
@@ -542,6 +581,13 @@ function scenariosSheet(options: ReportOptions, optimization: Optimization): She
       signed: true,
       value: (i) => i.roi,
     },
+    {
+      name: 'ROI on trade spend only',
+      width: 13,
+      format: PCT_CHANGE,
+      signed: true,
+      value: (i) => i.roiOnSpend,
+    },
     ...(savedScenarios.length > 0
       ? [{ name: 'Saved on', width: 12, value: (i: (typeof items)[number]) => i.savedOn }]
       : []),
@@ -556,6 +602,7 @@ function scenariosSheet(options: ReportOptions, optimization: Optimization): She
 const ROW = {
   discount: 5,
   tradeSpend: 6,
+  weekly: 11,
   units: 12,
   revenue: 13,
   grossProfit: 14,
@@ -568,6 +615,81 @@ const ROW = {
   skuRows: 27,
   appNet: 28,
 };
+
+/** The two charts beside the summary. They follow the yellow input cells */
+function summaryCharts({ rows }: ReportOptions): Chart[] {
+  const summary = (column: string, row: number): ChartCells => ({
+    sheet: 'Summary',
+    column,
+    from: row,
+  });
+  const curve = (column: string): ChartCells => ({
+    sheet: 'Discount curve',
+    column,
+    from: 2,
+    to: 42,
+  });
+  const retailers = (column: string): ChartCells => ({
+    sheet: 'Retailers',
+    column,
+    from: 2,
+    to: new Set(rows.map((row) => row.retailer)).size + 1,
+  });
+  const yourDiscount = summary('C', ROW.weekly);
+
+  return [
+    {
+      kind: 'line',
+      title: 'Weekly profit by discount',
+      altText:
+        'Line chart of net incremental profit at every discount from 0% to 40%. A yellow dot marks the chosen discount.',
+      xTitle: 'Discount',
+      yTitle: 'Net profit vs no promo',
+      xFormat: PCT,
+      yFormat: '$#,##0;-$#,##0;$0',
+      labelFormat: USD_CHANGE,
+      xRange: { min: 0, max: 0.4, step: 0.05 },
+      series: [
+        {
+          name: { sheet: 'Discount curve', column: 'E', from: 1 },
+          x: curve('A'),
+          y: curve('E'),
+          color: CHART_PROMO,
+        },
+        {
+          name: yourDiscount,
+          x: summary('B', ROW.discount),
+          y: summary('B', ROW.net),
+          color: CHART_CHOSEN,
+          show: 'point',
+        },
+      ],
+      place: { fromColumn: 6, fromRow: 3, toColumn: 16, toRow: 17 },
+    },
+    {
+      kind: 'columns',
+      title: 'Weekly revenue by retailer',
+      altText: 'Column chart of weekly revenue by retailer, without a promo and at the chosen discount.',
+      yFormat: '$#,##0',
+      series: [
+        {
+          name: summary('B', ROW.weekly),
+          x: retailers('A'),
+          y: retailers('C'),
+          color: CHART_NO_PROMO,
+        },
+        {
+          name: yourDiscount,
+          x: retailers('A'),
+          y: retailers('D'),
+          color: CHART_PROMO,
+          show: 'labels',
+        },
+      ],
+      place: { fromColumn: 6, fromRow: 18, toColumn: 16, toRow: 29 },
+    },
+  ];
+}
 
 function summarySheet(options: ReportOptions, date: Date): Sheet {
   const { summary: s, discountPct, tradeSpend, rows: skuRows } = options;
@@ -661,27 +783,30 @@ function summarySheet(options: ReportOptions, date: Date): Sheet {
   put(8, fact('Data', { value: options.customDataSource ?? 'Synthetic sample' }));
   put(9, fact('Exported', { value: formatDateStamp(date) }));
 
-  put(11, heading('Weekly result', 'No promo', 'Promo', 'Change', 'Change %'));
+  // The chosen discount is a column name here and a label in both charts
+  const weekly = heading('Weekly result', 'No promo', `${discountPct}% off`, 'Change', 'Change %');
+  weekly[2].formula = 'ROUND(Promo_Discount*100,1)&"% off"';
+  put(ROW.weekly, weekly);
   compare(
     ROW.units,
     'Units sold',
-    { value: s.baselineUnits, formula: total('Weekly units') },
-    { value: s.promoUnits, formula: total('Promo units') },
+    { value: s.baselineUnits, formula: total('Baseline Weekly Units') },
+    { value: s.promoUnits, formula: total('Promo Units') },
     { value: UNITS, change: UNITS_CHANGE, percent: true },
   );
   const dollars = { value: USD, change: USD_CHANGE, percent: true };
   compare(
     ROW.revenue,
     'Gross revenue',
-    { value: s.baselineRevenue, formula: total('Everyday revenue') },
-    { value: s.promoRevenue, formula: total('Promo revenue') },
+    { value: s.baselineRevenue, formula: total('Baseline Revenue') },
+    { value: s.promoRevenue, formula: total('Promo Revenue') },
     dollars,
   );
   compare(
     ROW.grossProfit,
     'Gross profit before trade spend',
-    { value: s.baselineGrossProfit, formula: total('Everyday gross profit') },
-    { value: s.promoGrossProfitBeforeSpend, formula: total('Promo gross profit') },
+    { value: s.baselineGrossProfit, formula: total('Baseline Gross Profit') },
+    { value: s.promoGrossProfitBeforeSpend, formula: total('Promo Gross Profit') },
     dollars,
   );
   compare(
@@ -730,7 +855,7 @@ function summarySheet(options: ReportOptions, date: Date): Sheet {
     ROW.discountCost,
     fact(
       'Price discount cost',
-      { value: s.markdownCost, formula: total('Price discount cost'), style: { format: USD } },
+      { value: s.markdownCost, formula: total('Price Discount Cost'), style: { format: USD } },
       'Promo units × the price cut. Already inside gross profit.',
     ),
   );
@@ -794,7 +919,8 @@ function summarySheet(options: ReportOptions, date: Date): Sheet {
 
   return {
     name: 'Summary',
-    widths: [34, 20, 16, 16, 12],
+    widths: [34, 20, 16, 16, 12, 3],
+    charts: summaryCharts(options),
     hideGridLines: true,
     rowHeights: { 1: 30, 2: 24 },
     rows: Array.from(rows, (row) => row ?? []),
@@ -816,6 +942,14 @@ function notesSheet({ constraints }: ReportOptions): Sheet {
     [
       'Elasticity',
       'How strongly sales react to a price cut. Unit lift = discount × elasticity, so 10% off at 3.6x sells 36% more units.',
+    ],
+    [
+      'Raw data tab',
+      'One row per SKU and retailer, as plain numbers. "Baseline" is a week with no promo, "Lift Multiplier" is elasticity.',
+    ],
+    [
+      'Load it back in',
+      'Open the Raw data tab, choose File, Save As, CSV UTF-8. Then use Import CSV in the simulator.',
     ],
     ['Promo units', 'Weekly units × (1 + unit lift), rounded to whole units.'],
     [
@@ -881,7 +1015,7 @@ export function buildReportWorkbook(
     },
     sheets: [
       summarySheet(options, date),
-      skuDetailSheet(options),
+      rawDataSheet(options),
       retailersSheet(options),
       discountCurveSheet(options),
       optimizerSheet(options, optimization),

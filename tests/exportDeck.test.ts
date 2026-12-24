@@ -1,25 +1,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import JSZip from 'jszip';
-import { SAMPLE_SKUS } from '../src/data/skus.ts';
+import { SAMPLE_SKUS, type SKU } from '../src/data/skus.ts';
 import { buildExecutiveDeck } from '../src/utils/exportDeck.ts';
 import { CONSTRAINT_PRESETS, type SavedScenario } from '../src/utils/optimizer.ts';
-import { calculateSkuRow, groupByRetailer, summarizePortfolio } from '../src/utils/promoMath.ts';
+import { calculateSkuRow, summarizePortfolio } from '../src/utils/promoMath.ts';
 
-/** Builds the real .pptx in memory and opens it */
+/** Builds the real .pptx in memory, the way the page does, and opens it */
 async function openDeck(
   discountPct: number,
   tradeSpend: number,
-  savedScenarios: SavedScenario[] = []
+  savedScenarios: SavedScenario[] = [],
+  retailer?: string,
+  skus: SKU[] = SAMPLE_SKUS
 ): Promise<JSZip> {
-  const rows = SAMPLE_SKUS.map((sku) => calculateSkuRow(sku, discountPct));
+  const inView = skus.filter((sku) => !retailer || sku.retailer === retailer);
+  const rows = inView.map((sku) => calculateSkuRow(sku, discountPct));
   const deck = buildExecutiveDeck({
     rows,
-    filteredSkus: SAMPLE_SKUS,
+    filteredSkus: inView,
     summary: summarizePortfolio(rows, tradeSpend),
-    retailerData: groupByRetailer(rows, ['Walmart', 'Target', 'Kroger']),
-    selectedSku: SAMPLE_SKUS[0],
-    retailerLabel: 'All Retailers',
+    selectedSku: inView[0],
+    retailerLabel: retailer ?? 'All Retailers',
     discountPct,
     tradeSpend,
     constraints: CONSTRAINT_PRESETS[0].constraints,
@@ -51,8 +53,8 @@ const saved = (over: Partial<SavedScenario>): SavedScenario => ({
 test('the deck has seven numbered slides, including optimizer and scenario slides', async () => {
   const slides = await slideTexts(15, 3000);
   assert.equal(slides.length, 7);
-  assert.equal(slides[5][0], 'Multi-SKU Optimization: Uniform vs. Optimal Mix');
-  assert.equal(slides[6][0], 'Scenario Benchmarks: Net Profit Comparison');
+  assert.ok(slides[5].includes('Multi-SKU Optimization: Uniform vs. Optimal Mix'));
+  assert.ok(slides[6].includes('Scenario Benchmarks: Net Profit Comparison'));
   slides.slice(1).forEach((text, i) => assert.ok(text.includes(`${i + 2} / 7`)));
 });
 
@@ -103,4 +105,60 @@ test('the benchmark chart leaves room between the lowest bar and the names under
   const axis = (tag: 'min' | 'max') => Number(chart.match(new RegExp(`<c:${tag} val="([^"]+)"`))?.[1]);
   const lowestBar = -9103;
   assert.ok(lowestBar - axis('min') >= (axis('max') - axis('min')) * 0.15, `axis starts at ${axis('min')}`);
+});
+
+/* ---- What was picked on the page ---- */
+
+test('every slide names the discount, trade spend and retailer picked on the page', async () => {
+  for (const [discountPct, tradeSpend, retailer, promo] of [
+    [22, 5000, 'Walmart', ['22% off', '$5,000 trade spend', 'Walmart']],
+    [35, 1500, undefined, ['35% off', '$1,500 trade spend', 'All Retailers']],
+  ] as const) {
+    const [cover, ...slides] = await slideTexts(discountPct, tradeSpend, [saved({})], retailer);
+    for (const part of promo) assert.ok(cover.includes(part.replace(' trade spend', '')), `cover: ${part}`);
+    slides.forEach((text, i) =>
+      assert.ok(text.includes(`Your promo: ${promo.join('  ·  ')}`), `slide ${i + 2}`)
+    );
+  }
+});
+
+test('the deck only holds the retailer picked on the page', async () => {
+  const zip = await openDeck(22, 5000, [], 'Walmart');
+  const parts = Object.keys(zip.files).filter((f) => /^ppt\/(slides|charts)\/[a-z]+\d+\.xml$/.test(f));
+  assert.ok(parts.length >= 10);
+  for (const part of parts) {
+    // The cover says where the sample data comes from, so it names all three
+    const xml = (await zip.file(part)!.async('string')).replace(/Source: Synthetic[^<]*/, '');
+    assert.doesNotMatch(xml, /Target|Kroger/, part);
+  }
+  // 7,526 units at $5.0622 plus 4,525 at $4.6722, worked out by hand
+  assert.ok((await slideTexts(22, 5000, [], 'Walmart'))[2].includes('$59,240'));
+});
+
+test('the optimizer slide shows fewer SKUs when long names take two lines, so the table ends above the note', async () => {
+  const named = (name: string) => Array.from({ length: 14 }, (_, i) => ({ ...SAMPLE_SKUS[0], id: `L-${i}`, name }));
+  const shown = async (name: string) =>
+    (await slideTexts(15, 3000, [], undefined, named(name)))[5].filter((text) => text === name).length;
+  assert.equal(await shown('Honey Oat Granola 32oz'), 7);
+  // Room for the rows is 2.05 inches. A two-line row is 0.36 inches high
+  assert.equal(await shown('Family Size Organic Honey Oat Granola With Cranberries And Almonds 32oz'), 5);
+});
+
+test('all text is Arial, with titles in Arial Narrow bold', async () => {
+  const zip = await openDeck(15, 3000, [saved({})]);
+  const parts = Object.keys(zip.files).filter((f) => /^ppt\/(slides|charts|theme)\/[a-z]+\d+\.xml$/.test(f));
+  const fonts = new Set<string>();
+  for (const part of parts) {
+    const xml = await zip.file(part)!.async('string');
+    for (const [, font] of xml.matchAll(/<a:latin typeface="([^"]+)"/g)) fonts.add(font);
+  }
+  assert.deepEqual([...fonts].sort(), ['Arial', 'Arial Narrow']);
+
+  const slides = await Promise.all(zip.file(/^ppt\/slides\/slide\d+\.xml$/).map((f) => f.async('string')));
+  const runs = slides.flatMap((xml) => xml.split('<a:r>').slice(1));
+  for (const run of runs) assert.match(run, /<a:latin typeface=/, 'no text falls back to another font');
+  for (const title of ['Margin Simulator', 'Weekly Profit Bridge', 'Key Takeaways', 'SKU-Level Breakdown', 'Saved Scenarios Comparison (1)']) {
+    assert.match(runs.find((run) => run.includes(`<a:t>${title}</a:t>`)) ?? '', /b="1".*typeface="Arial Narrow"/s, title);
+  }
+  assert.match(runs.find((run) => run.includes('Baseline Gross Profit')) ?? '', /typeface="Arial"/);
 });

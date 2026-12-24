@@ -114,6 +114,19 @@ function parseCsvMatrix(rawText: string): {
   return { rows, unclosedQuoteRow: inQuotes ? quoteOpenedAtRow : null };
 }
 
+/**
+ * Turns the bytes of an uploaded file into text. Excel can save two kinds of CSV:
+ * "CSV UTF-8" and plain "CSV", which uses the older Windows alphabet. Reading the second
+ * as the first would lose the "è" in "Crème".
+ */
+export function decodeCsvFile(bytes: ArrayBuffer | Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
 /** Normalizes column header names: trims whitespace and lowercases */
 function normalizeHeader(header: string): string {
   return header.trim().toLowerCase().replace(/\s+/g, '_');
@@ -260,7 +273,7 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
   const missingHeaders = REQUIRED_CSV_HEADERS.filter((req) => !headerIndexMap.has(req));
   if (missingHeaders.length > 0) {
     fatalErrors.push(
-      `Missing required column header${missingHeaders.length === 1 ? '' : 's'}: ${missingHeaders.join(', ')}. Download the CSV template to match the required schema.`
+      `Missing required column header${missingHeaders.length === 1 ? '' : 's'}: ${missingHeaders.join(', ')}. Download the CSV template to match the required schema. For the Excel report, open its Raw data tab before you save as CSV.`
     );
     return {
       skus: [],
@@ -278,7 +291,7 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
     return idx === undefined ? '' : (row[idx] ?? '');
   };
 
-  // Our CSV export puts ' before text such as "+Protein Bar", so Excel does not run it
+  // CSV files from older versions have ' before text such as "+Protein Bar"
   const getText = (row: string[], header: string): string =>
     getCell(row, header).trim().replace(/^'(?=[=+\-@])/, '');
 
