@@ -21,7 +21,6 @@ async function openDeck(
     rows,
     filteredSkus: inView,
     summary: summarizePortfolio(rows, tradeSpend),
-    selectedSku: inView[0],
     retailerLabel: retailer ?? 'All Retailers',
     discountPct,
     tradeSpend,
@@ -130,7 +129,7 @@ test('the deck only holds the retailer picked on the page', async () => {
   for (const part of parts) {
     // The cover says where the sample data comes from, so it names all three
     const xml = (await zip.file(part)!.async('string')).replace(/Source: Synthetic[^<]*/, '');
-    assert.doesNotMatch(xml, /Target|Kroger/, part);
+    assert.doesNotMatch(xml.replace(/<[^>]+>/g, ' '), /Target|Kroger/, part);
   }
   // 7,526 units at $5.0622 plus 4,525 at $4.6722, worked out by hand
   assert.ok((await slideTexts(22, 5000, [], 'Walmart'))[2].includes('$59,240'));
@@ -188,4 +187,77 @@ test('the scenario chart paints the promo being tested tag yellow, and only that
       .map((m) => names[Number(m[1])]);
     assert.deepEqual(yellow, [name]);
   }
+});
+
+/* ---- Slide 4: which SKUs win and lose at this discount ---- */
+
+/** Names, values and colors of the bars on slide 4 */
+async function skuProfitBars(zip: JSZip) {
+  const charts = await Promise.all(zip.file(/^ppt\/charts\/chart\d+\.xml$/).map((f) => f.async('string')));
+  const chart = charts.find((xml) => xml.includes('Weekly profit vs no promo')) ?? assert.fail('chart');
+  const values = (tag: string) =>
+    [...chart.match(new RegExp(`<c:${tag}>.*?</c:${tag}>`, 's'))![0].matchAll(/<c:v>([^<]*)<\/c:v>/g)].map((m) => m[1]);
+  const colors = Object.fromEntries(
+    [...chart.matchAll(/<c:dPt>\s*<c:idx val="(\d+)"\/>.*?<a:srgbClr val="([^"]+)".*?<\/c:dPt>/gs)].map((m) => [m[1], `#${m[2].toLowerCase()}`])
+  );
+  return values('cat').map((name, i) => ({ name, value: Number(values('val')[i]), color: colors[i] }));
+}
+
+test('slide 4 shows what every SKU earns or loses at the chosen discount, best first', async () => {
+  // Rolled Oats by hand: 4,446 units x ($4.7321 - $2.65) is $95 less than 2,800 x ($5.99 - $2.65)
+  const { gain, loss } = modes.dark;
+  assert.deepEqual(await skuProfitBars(await openDeck(21, 3000)), [
+    { name: 'Sparkling Berry Soda 12pk', value: 1823, color: gain },
+    { name: 'Kettle Sea Salt Chips 8oz', value: 1658, color: gain },
+    { name: 'Cold Brew Concentrate 32oz', value: 1010, color: gain },
+    { name: 'Crunchy Almond Butter 16oz', value: 813, color: gain },
+    { name: 'Greek Vanilla Yogurt 24oz', value: 358, color: gain },
+    { name: 'Organic Rolled Oats 32oz', value: -95, color: loss },
+  ]);
+  const slide = (await slideTexts(21, 3000))[3];
+  assert.ok(slide.includes('At 21% off, 5 of 6 SKUs earn more than no promo'));
+  const oats = slide.indexOf('Organic Rolled Oats 32oz');
+  assert.deepEqual(slide.slice(oats + 1, oats + 4), ['Walmart', '10%', '20.0%'], 'retailer, best discount, break-even');
+  assert.match(slide.join('\n'), /\+\$5,567 together, or \+\$2,567 after \$3,000 trade spend/);
+});
+
+test('the title of slide 4 fits any result', async () => {
+  const only = SAMPLE_SKUS.slice(0, 1);
+  for (const [discountPct, skus, title] of [
+    [10, SAMPLE_SKUS, 'At 10% off, all 6 SKUs earn more than no promo'],
+    [40, SAMPLE_SKUS, 'At 40% off, none of the 6 SKUs earns more than no promo'],
+    [32, SAMPLE_SKUS, 'At 32% off, 1 of 6 SKUs earns more than no promo'],
+    [0, SAMPLE_SKUS, 'No discount picked, so no SKU changes'],
+    [15, only, 'At 15% off, Sparkling Berry Soda 12pk earns more than no promo'],
+    [35, only, 'At 35% off, Sparkling Berry Soda 12pk earns less than no promo'],
+  ] as const) {
+    const slide = (await slideTexts(discountPct, 3000, [], undefined, [...skus]))[3];
+    assert.ok(slide.includes(title), `${discountPct}%: ${slide.slice(0, 3).join(' | ')}`);
+  }
+});
+
+test('with many SKUs, slide 4 keeps the biggest winners and losers', async () => {
+  const small = Array.from({ length: 12 }, (_, i) => ({ ...SAMPLE_SKUS[0], id: `S-${i}`, name: `Small ${i}`, baselineWeeklyUnits: 100 + i }));
+  const loser = { ...SAMPLE_SKUS[1], id: 'L-1', name: 'Big loser', baselineWeeklyUnits: 90000, liftMultiplier: 0 };
+  const zip = await openDeck(21, 3000, [], undefined, [...small, loser]);
+  const bars = await skuProfitBars(zip);
+  assert.equal(bars.length, 9);
+  assert.equal(bars.at(-1)!.name, 'Big loser');
+  const slide = (await slideTexts(21, 3000, [], undefined, [...small, loser]))[3];
+  assert.ok(slide.includes('At 21% off, 12 of 13 SKUs earn more than no promo'), 'the title still counts every SKU');
+  assert.match(slide.join('\n'), /9 biggest changes of 13 SKUs/);
+  assert.ok(slide.includes('None'), 'no break-even when a discount never pays');
+  assert.match(slide.join('\n'), /Red break-even/);
+  assert.doesNotMatch((await slideTexts(10, 3000))[3].join('\n'), /Red break-even/, 'nothing is red at 10%');
+});
+
+test('slide 4 shortens values from $100,000, because PowerPoint breaks longer labels over two lines', async () => {
+  const labelFormat = async (baselineWeeklyUnits: number) => {
+    const zip = await openDeck(15, 3000, [], undefined, [{ ...SAMPLE_SKUS[0], baselineWeeklyUnits }]);
+    const charts = await Promise.all(zip.file(/^ppt\/charts\/chart\d+\.xml$/).map((f) => f.async('string')));
+    return charts.find((xml) => xml.includes('Weekly profit vs no promo'))!.match(/<c:dLbls>\s*<c:numFmt formatCode="([^"]*)"/)![1];
+  };
+  assert.doesNotMatch(await labelFormat(4200), /[KM]/); // +$2,186
+  assert.match(await labelFormat(1_234_567), /K/); // +$642.5K
+  assert.match(await labelFormat(3_000_000), /M/); // +$1.6M
 });

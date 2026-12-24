@@ -167,7 +167,7 @@ export default function App() {
   const marginDeltaPts = summary.promoMarginPct - summary.baselineMarginPct;
   const verdict = buildVerdict(summary, promoDiscountPct);
 
-  // The shelf tag, margin curve and deck follow the row picked in the SKU table.
+  // The shelf tag and margin curve follow the row picked in the SKU table.
   // If the retailer filter hides that row, they move to the first row in view.
   const selectedRow =
     filteredRows.find((row) => skuRowKey(row) === selectedSkuKey) ??
@@ -249,7 +249,7 @@ export default function App() {
 
   const handleExportExcel = () => runExport('excel', () => exportReportWorkbook(report));
   const handleExportPowerPoint = () =>
-    runExport('powerpoint', () => exportExecutiveDeck({ ...report, selectedSku: selectedRow }));
+    runExport('powerpoint', () => exportExecutiveDeck(report));
 
   /* -------------------------------------------------------------------------
    * 3. RENDERED DASHBOARD

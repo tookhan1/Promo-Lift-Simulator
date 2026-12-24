@@ -10,7 +10,7 @@
  *   1. Executive Cover (title, active scenario parameters, data source & date)
  *   2. KPI Summary, Profit Bridge & Auto-Generated Takeaways
  *   3. Retailer Revenue Comparison (native editable PowerPoint clustered bar chart)
- *   4. Price Elasticity & Margin Curve (native editable PowerPoint line chart)
+ *   4. SKUs that earn more or less than no promo (deckProfitSlide.ts)
  *   5. SKU-Level Breakdown Table (top SKUs + totals row)
  *   6. Optimizer: uniform discount vs. best discount per SKU
  *   7. Quick scenarios, current run and optimized mix side by side
@@ -19,7 +19,8 @@
  */
 
 import PptxGenJS from 'pptxgenjs';
-import { SIMULATION_PRESETS, type SKU } from '../data/skus.ts';
+import { SIMULATION_PRESETS } from '../data/skus.ts';
+import { addSkuProfitSlide } from './deckProfitSlide.ts';
 import {
   addBenchmarkSlide,
   addOptimizerSlide,
@@ -37,8 +38,6 @@ import {
 import { type ReportOptions } from './exportWorkbook.ts';
 import { runMultiSkuOptimization } from './optimizer.ts';
 import {
-  buildSkuSensitivityCurve,
-  calculateSkuRow,
   formatCurrency,
   formatDateStamp,
   formatInteger,
@@ -46,15 +45,9 @@ import {
   formatSignedCurrency,
   formatSignedInteger,
   formatSignedPercent,
-  getDiscountThresholds,
   groupByRetailer,
   type PortfolioSummary,
 } from './promoMath.ts';
-
-export interface ExportDeckOptions extends ReportOptions {
-  /** Selected SKU for Slide 4 Price Elasticity & Margin curve */
-  selectedSku: SKU;
-}
 
 /** Short, dated filename matching the Excel report */
 export function buildExportDeckFilename(date: Date = new Date()): string {
@@ -89,12 +82,11 @@ function describeOptimizer(discountGain: number, avgPct: number, discountPct: nu
 }
 
 /** Builds the deck in memory. Kept apart from the download so it can be tested */
-export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
+export function buildExecutiveDeck(options: ReportOptions): PptxGenJS {
   const {
     rows,
     filteredSkus,
     summary,
-    selectedSku,
     retailerLabel,
     discountPct,
     tradeSpend,
@@ -606,176 +598,19 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
   });
 
   /* -------------------------------------------------------------------------
-   * SLIDE 4: PRICE ELASTICITY & MARGIN CURVE (NATIVE EDITABLE LINE CHART)
+   * SLIDE 4: WHICH SKUS EARN MORE THAN NO PROMO
    * ------------------------------------------------------------------------- */
-  const slide4 = pptx.addSlide();
-  const skuCurve = buildSkuSensitivityCurve(selectedSku, 5, 40);
-  const currentSkuRow = calculateSkuRow(selectedSku, discountPct);
-  const { zeroMarginDiscountPct, breakEvenDiscountPct } = getDiscountThresholds(selectedSku);
-
-  applyContentChrome(
-    slide4,
-    `Price Elasticity Curve: ${selectedSku.name}`,
-    `${selectedSku.id} · ${selectedSku.retailer} · Gross margin % across 0%–40% discount (before portfolio trade spend)`,
-    4,
-    info
-  );
-
-  const lineSeries = [
-    {
-      name: 'Gross Margin %',
-      labels: skuCurve.map((pt) => `${pt.discountPct}%`),
-      values: skuCurve.map((pt) => Number(pt.marginPct.toFixed(1))),
-    },
-    {
-      name: 'Zero Margin (0%)',
-      labels: skuCurve.map((pt) => `${pt.discountPct}%`),
-      values: skuCurve.map(() => 0),
-    },
-  ];
-
-  slide4.addChart(pptx.ChartType.line, lineSeries, {
-    x: 0.5,
-    y: 1.28,
-    w: 6.1,
-    h: 3.7,
-    chartColors: [COLORS.ink, COLORS.baseline],
-    dataLabelColor: COLORS.ink,
-    catAxisLineColor: COLORS.baseline,
-    valAxisLineColor: COLORS.line,
-    lineSize: 2.5,
-    lineDataSymbol: 'circle',
-    lineDataSymbolSize: 6,
-    showLegend: true,
-    legendPos: 't',
-    legendColor: COLORS.steel,
-    legendFontFace: FONT,
-    legendFontSize: 9.5,
-    catAxisLabelColor: COLORS.steel,
-    catAxisLabelFontFace: FONT,
-    catAxisLabelFontSize: 9,
-    showCatAxisTitle: true,
-    catAxisTitle: 'Promo Discount %',
-    catAxisTitleColor: COLORS.steel,
-    catAxisTitleFontFace: FONT,
-    catAxisTitleFontSize: 9.5,
-    showValAxisTitle: true,
-    valAxisTitle: 'Gross Margin %',
-    valAxisTitleColor: COLORS.steel,
-    valAxisTitleFontFace: FONT,
-    valAxisTitleFontSize: 9.5,
-    valAxisLabelColor: COLORS.steel,
-    valAxisLabelFontFace: FONT,
-    valAxisLabelFontSize: 8.5,
-    valAxisLabelFormatCode: '0"%"',
-    valGridLine: { color: COLORS.line, size: 0.5 },
-    catGridLine: { style: 'none' },
-    chartArea: { fill: { color: COLORS.rail }, border: { color: COLORS.line, pt: 0.75 } },
-    plotArea: { fill: { color: COLORS.rail } },
-  });
-
-  // Right-hand SKU Economics & Formula Card
-  slide4.addShape('roundRect', {
-    x: 6.82,
-    y: 1.28,
-    w: 2.63,
-    h: 2.52,
-    rectRadius: 0.08,
-    fill: { color: COLORS.rail },
-    line: { color: COLORS.line, width: 0.75 },
-  });
-
-  slide4.addText(`At ${discountPct}% Discount`, {
-    x: 7.0,
-    y: 1.38,
-    w: 2.3,
-    h: 0.26,
-    fontFace: TITLE_FONT,
-    fontSize: 12,
-    bold: true,
-    color: COLORS.tag,
-    margin: 0,
-  });
-
-  const margin = currentSkuRow.promoMarginPctBeforeSpend;
-  const econLines = [
-    ['Base price', formatCurrency(selectedSku.basePrice, true), COLORS.ink],
-    ['Promo price', formatCurrency(currentSkuRow.promoPrice, true), COLORS.ink],
-    ['Unit cost', formatCurrency(selectedSku.unitCost, true), COLORS.ink],
-    ['Elasticity', `${selectedSku.liftMultiplier.toFixed(1)}x`, COLORS.ink],
-    ['Promo units', formatInteger(currentSkuRow.promoUnits), COLORS.ink],
-    ['Gross margin %', formatPercent(margin), margin < 0 ? COLORS.loss : COLORS.gain],
-    ['Zero-margin discount', `${zeroMarginDiscountPct.toFixed(1)}%`, COLORS.ink],
-    [
-      'Break-even discount*',
-      breakEvenDiscountPct === null ? 'None' : `${breakEvenDiscountPct.toFixed(1)}%`,
-      COLORS.ink,
-    ],
-  ];
-
-  econLines.forEach(([label, val, color], idx) => {
-    const y = 1.69 + idx * 0.255;
-    slide4.addText(label, {
-      x: 7.0,
-      y,
-      w: 1.45,
-      h: 0.23,
-      fontFace: FONT,
-      fontSize: 8.8,
-      color: COLORS.steel,
-      margin: 0,
-    });
-    slide4.addText(val, {
-      x: 8.32,
-      y,
-      w: 0.95,
-      h: 0.23,
-      align: 'right',
-      fontFace: FONT,
-      fontSize: 9.2,
-      bold: true,
-      color,
-      margin: 0,
-    });
-  });
-
-  // Compact formula note card
-  slide4.addShape('roundRect', {
-    x: 6.82,
-    y: 3.9,
-    w: 2.63,
-    h: 1.08,
-    rectRadius: 0.08,
-    fill: { color: COLORS.page },
-    line: { color: COLORS.line, width: 0.75 },
-  });
-
-  slide4.addText('Model Formulas', {
-    x: 7.0,
-    y: 4.04,
-    w: 2.3,
-    h: 0.24,
-    fontFace: TITLE_FONT,
-    fontSize: 9.5,
-    bold: true,
-    color: COLORS.ink,
-    margin: 0,
-  });
-
-  slide4.addText(
-    'Lift % = Discount % × Elasticity\nPromo Units = Base × (1 + Lift %)\n*vs no promo: Margin % − 1 ÷ Elasticity',
-    {
-      x: 7.0,
-      y: 4.3,
-      w: 2.3,
-      h: 0.6,
-      fontFace: FONT,
-      fontSize: 8.2,
-      color: COLORS.steel,
-      margin: 0,
-      lineSpacingMultiple: 1.25,
-    }
-  );
+  const planning: PlanningSlideContext = {
+    pptx,
+    ...info,
+    filteredSkus,
+    summary,
+    retailerLabel,
+    discountPct,
+    constraints,
+    optimization,
+  };
+  addSkuProfitSlide(planning);
 
   /* -------------------------------------------------------------------------
    * SLIDE 5: SKU-LEVEL BREAKDOWN TABLE
@@ -908,16 +743,6 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
   /* -------------------------------------------------------------------------
    * SLIDES 6 TO 8: OPTIMIZER, SCENARIO BENCHMARKS, SAVED SCENARIOS
    * ------------------------------------------------------------------------- */
-  const planning: PlanningSlideContext = {
-    pptx,
-    ...info,
-    filteredSkus,
-    summary,
-    retailerLabel,
-    discountPct,
-    constraints,
-    optimization,
-  };
   addOptimizerSlide(planning);
   addBenchmarkSlide(planning);
   if (savedScenarios.length > 0) addSavedScenariosSlide(planning, savedScenarios);
@@ -926,7 +751,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
 }
 
 /** Builds the deck and downloads it in the browser */
-export async function exportExecutiveDeck(options: ExportDeckOptions): Promise<string> {
+export async function exportExecutiveDeck(options: ReportOptions): Promise<string> {
   const filename = buildExportDeckFilename();
   await buildExecutiveDeck(options).writeFile({ fileName: filename });
   return filename;
