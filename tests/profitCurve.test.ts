@@ -38,7 +38,7 @@ test('there is no profitable range when trade spend can never be earned back', (
 });
 
 test('the verdict says in words what the numbers say', () => {
-  assert.equal(buildVerdict(summaryAt(15, 3000), 15), '15% off earns $4,077 more a week than no promo');
+  assert.equal(buildVerdict(summaryAt(15, 3000), 15), '15% off earns $4,081 more a week than no promo');
   assert.equal(buildVerdict(summaryAt(35, 1500), 35), '35% off earns $9,103 less a week than no promo');
   assert.equal(buildVerdict(summaryAt(0, 3000), 0), '0% off earns $3,000 less a week than no promo');
   assert.equal(buildVerdict(summaryAt(0, 0), 0), 'No promo is running. Raise the discount to test one.');

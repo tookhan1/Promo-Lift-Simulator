@@ -12,7 +12,16 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Download, Presentation, RotateCcw, Upload } from 'lucide-react';
+import {
+  BookOpen,
+  FileSpreadsheet,
+  FileText,
+  Moon,
+  Presentation,
+  RotateCcw,
+  Sun,
+  Upload,
+} from 'lucide-react';
 import {
   DEFAULT_DISCOUNT_PCT,
   DEFAULT_TRADE_SPEND,
@@ -23,12 +32,10 @@ import {
   type SKU,
   type SimulationPreset,
 } from './data/skus.ts';
+import { buildExportCsvFilename, buildSimulationCsv, downloadCsvFile } from './utils/exportCsv.ts';
 import {
-  buildExportCsvFilename,
-  buildSimulationCsv,
   buildVerdict,
   calculateSkuRow,
-  downloadCsvFile,
   formatCurrency,
   formatInteger,
   formatPercent,
@@ -39,6 +46,7 @@ import {
   summarizePortfolio,
 } from './utils/promoMath.ts';
 import { exportExecutiveDeck } from './utils/exportDeck.ts';
+import { exportReportWorkbook, type ReportOptions } from './utils/exportWorkbook.ts';
 import {
   CONSTRAINT_PRESETS,
   type OptimizationConstraints,
@@ -52,6 +60,7 @@ import { ScenarioPlannerTab } from './components/ScenarioPlannerTab.tsx';
 import { ShelfTag } from './components/ShelfTag.tsx';
 import { SkuTable } from './components/SkuTable.tsx';
 import { StackExplainerDrawer } from './components/StackExplainerDrawer.tsx';
+import { useTheme } from './hooks/useTheme.ts';
 import {
   Button,
   CompareTable,
@@ -60,6 +69,8 @@ import {
   RetailerPicker,
   SectionHeading,
 } from './components/ui.tsx';
+
+type ExportKind = 'excel' | 'csv' | 'deck';
 
 const SCENARIOS_STORAGE_KEY = 'cpg-promo-saved-scenarios-v1';
 
@@ -89,14 +100,14 @@ export default function App() {
   const [selectedSkuKey, setSelectedSkuKey] = useState<string>(skuRowKey(SAMPLE_SKUS[0]));
   const [activeTab, setActiveTab] = useState<'simulator' | 'planner'>('simulator');
   const [savedScenarios, setSavedScenarios] = useState<SavedScenario[]>(() => loadSavedScenarios());
-  // Optimizer limits live here so the deck export uses the same ones as the optimizer tab
+  // Optimizer limits live here so the exports use the same ones as the optimizer tab
   const [constraints, setConstraints] = useState<OptimizationConstraints>(
     CONSTRAINT_PRESETS[0].constraints,
   );
+  const [theme, toggleTheme] = useTheme();
   const [showExplainer, setShowExplainer] = useState<boolean>(false);
-  const [justExported, setJustExported] = useState<boolean>(false);
-  const [isExportingDeck, setIsExportingDeck] = useState<boolean>(false);
-  const [deckExported, setDeckExported] = useState<boolean>(false);
+  const [exporting, setExporting] = useState<ExportKind | null>(null);
+  const [exportStatus, setExportStatus] = useState<{ text: string; isError: boolean } | null>(null);
 
   // Persist saved comparison scenarios cleanly in localStorage (zero backend)
   useEffect(() => {
@@ -106,18 +117,6 @@ export default function App() {
       // Ignore quota/private-mode storage errors silently
     }
   }, [savedScenarios]);
-
-  useEffect(() => {
-    if (!justExported) return;
-    const timer = window.setTimeout(() => setJustExported(false), 1800);
-    return () => window.clearTimeout(timer);
-  }, [justExported]);
-
-  useEffect(() => {
-    if (!deckExported) return;
-    const timer = window.setTimeout(() => setDeckExported(false), 2000);
-    return () => window.clearTimeout(timer);
-  }, [deckExported]);
 
   /* -------------------------------------------------------------------------
    * 2. CALCULATED MODEL (like Excel formula columns + PivotTable summaries)
@@ -163,6 +162,9 @@ export default function App() {
     () => summarizePortfolio(filteredRows, tradeSpend),
     [filteredRows, tradeSpend],
   );
+
+  // The last export message belongs to the old numbers once anything changes
+  useEffect(() => setExportStatus(null), [filteredRows, tradeSpend]);
 
   const marginDeltaPts = summary.promoMarginPct - summary.baselineMarginPct;
   const verdict = buildVerdict(summary, promoDiscountPct);
@@ -214,44 +216,54 @@ export default function App() {
     setSelectedSkuKey(skuRowKey(SAMPLE_SKUS[0]));
   };
 
-  // Generates and downloads a clean Excel-ready CSV of the active summary + SKU table
-  const handleExportCsv = () => {
-    const csv = buildSimulationCsv({
-      rows: filteredRows,
-      summary,
-      retailerLabel: selectedRetailerLabel,
-      discountPct: promoDiscountPct,
-      tradeSpend,
-    });
-    const filename = buildExportCsvFilename();
-    downloadCsvFile(csv, filename);
-    setJustExported(true);
+  // Everything the Excel report and the PowerPoint deck are built from
+  const report: ReportOptions = {
+    rows: filteredRows,
+    filteredSkus,
+    summary,
+    retailerLabel: selectedRetailerLabel,
+    discountPct: promoDiscountPct,
+    tradeSpend,
+    constraints,
+    savedScenarios,
+    customDataSource,
   };
 
-  // Generates and downloads an editable PowerPoint (.pptx) executive deck
-  const handleExportDeck = async () => {
-    if (isExportingDeck) return;
-
-    setIsExportingDeck(true);
+  /** Runs one export and says what happened, so a problem is never silent */
+  const runExport = async (kind: ExportKind, createFile: () => string | Promise<string>) => {
+    if (exporting) return;
+    setExporting(kind);
+    setExportStatus(null);
     try {
-      await exportExecutiveDeck({
-        rows: filteredRows,
-        filteredSkus,
-        summary,
-        retailerData: retailerChartData,
-        selectedSku: selectedRow,
-        retailerLabel: selectedRetailerLabel,
-        discountPct: promoDiscountPct,
-        tradeSpend,
-        constraints,
-        savedScenarios,
-        customDataSource,
+      const filename = await createFile();
+      const skus = `${filteredRows.length} ${filteredRows.length === 1 ? 'SKU' : 'SKUs'}`;
+      setExportStatus({ text: `Exported ${skus} to ${filename}`, isError: false });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      setExportStatus({
+        text: `No file was made (${reason}). Try again, or reload the page if it keeps failing.`,
+        isError: true,
       });
-      setDeckExported(true);
     } finally {
-      setIsExportingDeck(false);
+      setExporting(null);
     }
   };
+
+  const handleExportExcel = () => runExport('excel', () => exportReportWorkbook(report));
+  const handleExportCsv = () =>
+    runExport('csv', () => {
+      const filename = buildExportCsvFilename();
+      downloadCsvFile(buildSimulationCsv(filteredRows, tradeSpend), filename);
+      return filename;
+    });
+  const handleExportDeck = () =>
+    runExport('deck', () =>
+      exportExecutiveDeck({
+        ...report,
+        retailerData: retailerChartData,
+        selectedSku: selectedRow,
+      }),
+    );
 
   /* -------------------------------------------------------------------------
    * 3. RENDERED DASHBOARD
@@ -267,9 +279,9 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-white font-sans text-ink">
-      <header className="bg-ink text-white lg:sticky lg:top-0 lg:z-30">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pt-2.5 lg:gap-x-10 lg:h-16 lg:px-8 lg:py-0">
+    <div className="min-h-screen bg-page font-sans text-ink">
+      <header className="bg-brand text-brand-ink lg:sticky lg:top-0 lg:z-30">
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-1 px-5 pt-2.5 sm:gap-x-6 lg:gap-x-10 lg:h-16 lg:px-8 lg:py-0">
           <h1 className="text-base font-bold font-stretch-87.5% sm:text-lg">
             Promo Lift &amp; Margin Simulator
           </h1>
@@ -299,7 +311,7 @@ export default function App() {
                 className={`min-h-10 border-b-4 border-t-4 border-t-transparent text-[15px] transition-colors cursor-pointer ${
                   activeTab === tab
                     ? 'border-b-tag font-semibold'
-                    : 'border-b-transparent text-white/80 hover:text-white'
+                    : 'border-b-transparent text-brand-ink/80 hover:text-brand-ink'
                 }`}
               >
                 {label}
@@ -309,23 +321,39 @@ export default function App() {
 
           <button
             type="button"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            className="ml-auto inline-flex min-h-10 min-w-10 items-center justify-center gap-2 text-sm font-medium cursor-pointer"
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">
+              {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             role="switch"
             aria-checked={showExplainer}
             onClick={() => setShowExplainer((prev) => !prev)}
-            className="ml-auto inline-flex min-h-10 items-center gap-2.5 text-sm font-medium cursor-pointer"
+            className="inline-flex min-h-10 min-w-10 items-center justify-center gap-2.5 text-sm font-medium cursor-pointer"
           >
-            <span>
-              Explain<span className="sr-only sm:not-sr-only"> This Stack</span>
-            </span>
+            {/* Phones show a small icon, so the header stays two rows */}
+            <BookOpen className="h-4 w-4 sm:hidden" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Explain This Stack</span>
             <span
               aria-hidden="true"
-              className={`relative h-5 w-9 shrink-0 rounded-full border border-white/70 transition-colors ${
+              className={`relative hidden sm:block h-5 w-9 shrink-0 rounded-full border border-brand-ink/70 transition-colors ${
                 showExplainer ? 'bg-tag' : 'bg-transparent'
               }`}
             >
               <span
                 className={`absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform ${
-                  showExplainer ? 'translate-x-4 bg-ink' : 'bg-white'
+                  showExplainer ? 'translate-x-4 bg-tag-ink' : 'bg-brand-ink'
                 }`}
               />
             </span>
@@ -450,44 +478,53 @@ export default function App() {
           <main id="overview" className="min-w-0 px-5 pb-16 pt-7 lg:px-12 lg:pt-10">
             <div className="mx-auto max-w-[1080px] space-y-14">
               <section aria-label="Result">
-                <div className="flex flex-col items-start justify-between gap-5 xl:flex-row">
+                <div className="flex flex-col items-start justify-between gap-x-10 gap-y-5 min-[1440px]:flex-row">
                   <div>
-                    <h2 className="min-h-[3.12em] max-w-[26ch] sm:min-h-[2.08em] text-[clamp(2rem,4vw,3.25rem)] font-extrabold leading-[1.04] [word-spacing:0.06em] font-stretch-75% [text-wrap:balance]">
+                    <h2 className="min-h-[3.12em] max-w-[26ch] sm:min-h-[2.08em] text-[clamp(2rem,4vw,3rem)] font-extrabold leading-[1.04] [word-spacing:0.06em] font-stretch-75% [text-wrap:balance]">
                       {verdict}
                     </h2>
                     {summary.totalRoiPct !== null && (
-                      <p className="mt-4 max-w-[62ch] text-lg leading-snug text-steel">
+                      <p className="mt-4 max-w-[62ch] text-lg leading-snug text-steel min-[1440px]:text-base min-[1600px]:text-lg">
                         That is a {formatPercent(summary.totalRoiPct)} return on{' '}
                         {formatCurrency(summary.totalPromoInvestment)} of total promo cost, for{' '}
                         {selectedRetailer === 'All' ? 'all retailers' : selectedRetailer}.
                       </p>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button onClick={handleExportCsv}>
-                      {justExported ? (
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Download className="h-4 w-4" aria-hidden="true" />
-                      )}
-                      {justExported ? 'CSV exported' : 'Export CSV'}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      onClick={() => void handleExportDeck()}
-                      disabled={isExportingDeck}
-                    >
-                      {deckExported ? (
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                      ) : (
+                  <div className="shrink-0 min-[1440px]:text-right">
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        onClick={() => void handleExportExcel()}
+                        disabled={exporting !== null}
+                        title="Formatted report with tabs and live formulas"
+                      >
+                        <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+                        Export Excel
+                      </Button>
+                      <Button
+                        onClick={() => void handleExportCsv()}
+                        disabled={exporting !== null}
+                        title="Plain data, one row per SKU, for Power BI or to load back in here"
+                      >
+                        <FileText className="h-4 w-4" aria-hidden="true" />
+                        Export CSV
+                      </Button>
+                      <Button
+                        variant="primary"
+                        onClick={() => void handleExportDeck()}
+                        disabled={exporting !== null}
+                        title="PowerPoint slides"
+                      >
                         <Presentation className="h-4 w-4" aria-hidden="true" />
-                      )}
-                      {deckExported
-                        ? 'Deck exported'
-                        : isExportingDeck
-                          ? 'Exporting deck...'
-                          : 'Export deck'}
-                    </Button>
+                        Export deck
+                      </Button>
+                    </div>
+                    <p
+                      role="status"
+                      className={`mt-2 min-h-5 text-[13px] ${exportStatus?.isError ? 'text-loss' : 'text-steel'}`}
+                    >
+                      {exporting ? 'Making the file...' : exportStatus?.text}
+                    </p>
                   </div>
                 </div>
               </section>

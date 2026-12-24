@@ -13,7 +13,7 @@
  *     versus a uniform discount across all SKUs.
  */
 
-import { type SKU } from '../data/skus.ts';
+import { SIMULATION_PRESETS, type SKU } from '../data/skus.ts';
 import {
   calculateSkuRow,
   summarizePortfolio,
@@ -71,6 +71,15 @@ export type BindingConstraint =
   | 'Discount Cap'
   | 'Hold EDLP (0%)'
   | 'Below Floor @ 0%';
+
+/** Plain words for why the optimizer stopped at a discount */
+export const SET_BY_LABELS: Record<BindingConstraint, string> = {
+  'Profit Peak': 'Its own best',
+  'Margin Floor': 'Margin limit',
+  'Discount Cap': 'Discount limit',
+  'Hold EDLP (0%)': 'No discount helps',
+  'Below Floor @ 0%': 'Under margin limit already',
+};
 
 export interface OptimizedSkuResult {
   sku: SKU;
@@ -262,49 +271,39 @@ export function runMultiSkuOptimization(
   };
 }
 
-/** Builds an Excel-friendly CSV comparing saved scenarios side-by-side */
-export function buildScenariosCsv(scenarios: SavedScenario[]): string {
-  const escape = (val: string | number): string => {
-    const s = String(val);
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const header = [
-    'Scenario Name',
-    'Mode',
-    'Date',
-    'Retailer Scope',
-    'Discount',
-    'Trade Spend (USD)',
-    'SKUs',
-    'Incremental Units',
-    'Promo Revenue (USD)',
-    'Promo Margin %',
-    'Net Incremental Profit (USD)',
-    'ROI on Total Promo Cost %',
-    'ROI on Fixed Spend Only %',
-  ]
-    .map(escape)
-    .join(',');
+export interface ScenarioBenchmark {
+  label: string;
+  kind: 'quick' | 'current' | 'optimal';
+  discountPct: number;
+  summary: PortfolioSummary;
+}
 
-  const lines = scenarios.map((sc) =>
-    [
-      sc.name,
-      sc.mode,
-      sc.createdAt,
-      sc.retailerLabel,
-      sc.discountLabel,
-      sc.tradeSpend.toFixed(2),
-      sc.skuCount,
-      sc.incrementalUnits,
-      sc.promoRevenue.toFixed(2),
-      sc.promoMarginPct.toFixed(2),
-      sc.netIncrementalProfit.toFixed(2),
-      sc.totalRoiPct == null ? 'N/A' : sc.totalRoiPct.toFixed(2),
-      sc.roiPct === null ? 'N/A' : sc.roiPct.toFixed(2),
-    ]
-      .map(escape)
-      .join(',')
+/** The quick scenarios, the current run when it is not one of them, and the best mix */
+export function buildScenarioBenchmarks(
+  skus: SKU[],
+  current: { discountPct: number; summary: PortfolioSummary },
+  optimization: OptimizationPortfolioResult
+): ScenarioBenchmark[] {
+  const benchmarks: ScenarioBenchmark[] = SIMULATION_PRESETS.map((preset) => ({
+    label: preset.label,
+    kind: 'quick',
+    discountPct: preset.discountPct,
+    summary: summarizePortfolio(
+      skus.map((sku) => calculateSkuRow(sku, preset.discountPct)),
+      preset.tradeSpend
+    ),
+  }));
+  const isQuickScenario = SIMULATION_PRESETS.some(
+    (preset) =>
+      preset.discountPct === current.discountPct &&
+      preset.tradeSpend === current.summary.tradeSpend
   );
-
-  return `\uFEFF${[header, ...lines].join('\r\n')}`;
+  if (!isQuickScenario) benchmarks.push({ label: 'Current run', kind: 'current', ...current });
+  benchmarks.push({
+    label: 'Optimized Mix',
+    kind: 'optimal',
+    discountPct: optimization.weightedAvgDiscountPct,
+    summary: optimization.optimizedSummary,
+  });
+  return benchmarks;
 }

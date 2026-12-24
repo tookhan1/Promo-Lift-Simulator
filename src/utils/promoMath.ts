@@ -25,6 +25,8 @@ export interface SkuSimulationRow extends SKU {
   promoGrossProfitBeforeSpend: number;
   baseMarginPct: number; // 0..100
   promoMarginPctBeforeSpend: number; // 0..100
+  /** Cost of the price cut: promo units × (base price − promo price) */
+  markdownCost: number;
 }
 
 /** Portfolio-level KPI totals (like Excel SUM / KPI summary cells) */
@@ -66,6 +68,18 @@ export interface RetailerComparison {
 }
 
 /**
+ * Rounds the way Excel's ROUND(value, decimals) does.
+ * Computers store 15% × 3.8 as 0.56999999999999995, so an exact half such as 1,962.5
+ * can arrive as 1,962.4999999999998 and would round down. Keeping 14 digits first
+ * removes that dust, so the app and a spreadsheet always agree.
+ */
+export function roundLikeExcel(value: number, decimals = 0): number {
+  const factor = 10 ** decimals;
+  const scaled = Number((Math.abs(value) * factor).toPrecision(14));
+  return (Math.sign(value) * Math.round(scaled)) / factor;
+}
+
+/**
  * Row-level formula: calculates promo price, lift, units, revenue, and margin
  * for one SKU given the active Promo Discount % slider value.
  */
@@ -79,7 +93,7 @@ export function calculateSkuRow(sku: SKU, appliedDiscountPct: number): SkuSimula
   const liftPct = discountRatio * sku.liftMultiplier;
 
   // Excel: = ROUND(BaselineUnits * (1 + LiftPct), 0)
-  const promoUnits = Math.round(sku.baselineWeeklyUnits * (1 + liftPct));
+  const promoUnits = roundLikeExcel(sku.baselineWeeklyUnits * (1 + liftPct));
   const incrementalUnits = promoUnits - sku.baselineWeeklyUnits;
 
   // Revenue formulas
@@ -111,6 +125,7 @@ export function calculateSkuRow(sku: SKU, appliedDiscountPct: number): SkuSimula
     promoGrossProfitBeforeSpend,
     baseMarginPct,
     promoMarginPctBeforeSpend,
+    markdownCost: promoUnits * (sku.basePrice - promoPrice),
   };
 }
 
@@ -153,10 +168,7 @@ export function summarizePortfolio(
 
   // The price cut is also money invested in the promo. It is NOT subtracted from
   // profit again here: promo revenue already uses the lower promo price.
-  const markdownCost = rows.reduce(
-    (sum, r) => sum + r.promoUnits * (r.basePrice - r.promoPrice),
-    0
-  );
+  const markdownCost = rows.reduce((sum, r) => sum + r.markdownCost, 0);
   const totalPromoInvestment = markdownCost + tradeSpend;
   const totalRoiPct =
     totalPromoInvestment > 0 ? (netIncrementalProfit / totalPromoInvestment) * 100 : null;
@@ -253,214 +265,11 @@ export function formatSignedPercent(value: number, decimals = 1): string {
   return `${sign}${value.toFixed(decimals)}%`;
 }
 
-/* ---------------------------------------------------------------------------
- * CSV Export Helpers (equivalent to pandas `df.to_csv()` for Excel)
- * --------------------------------------------------------------------------- */
-
-/**
- * Escapes a cell for RFC 4180 CSV format so commas, quotes, or newlines
- * inside text fields (like SKU names) never shift columns in Excel.
- */
-function escapeCsvValue(value: string | number): string {
-  const text = String(value);
-  if (/[",\r\n]/.test(text)) {
-    return `"${text.replace(/"/g, '""')}"`;
-  }
-  return text;
-}
-
-function toCsvLine(cells: Array<string | number>): string {
-  return cells.map(escapeCsvValue).join(',');
-}
-
-export interface CsvExportOptions {
-  rows: SkuSimulationRow[];
-  summary: PortfolioSummary;
-  retailerLabel: string;
-  discountPct: number;
-  tradeSpend: number;
-}
-
-/**
- * Builds an Excel-friendly CSV string containing:
- *   1. Active simulation inputs and KPI summary (top block)
- *   2. Filtered SKU table with raw numeric values so Excel formulas work immediately
- *   3. A Totals / Weighted Avg footer row matching the on-screen table
- */
-export function buildSimulationCsv({
-  rows,
-  summary,
-  retailerLabel,
-  discountPct,
-  tradeSpend,
-}: CsvExportOptions): string {
-  const exportedAt = new Date().toISOString().slice(0, 10);
-
-  const lines: string[] = [
-    // --- Block 1: Simulation Summary ---
-    toCsvLine(['CPG Promo Lift & Margin Simulator Export']),
-    toCsvLine(['Metric', 'Value', 'Unit / Notes']),
-    toCsvLine(['Export Date', exportedAt, 'YYYY-MM-DD']),
-    toCsvLine(['Retailer Filter', retailerLabel, `${summary.skuCount} SKUs included`]),
-    toCsvLine(['Promo Discount %', discountPct, '%']),
-    toCsvLine(['Fixed Trade Spend', tradeSpend.toFixed(2), 'USD']),
-    toCsvLine(['Baseline Weekly Units', summary.baselineUnits, 'units']),
-    toCsvLine(['Promo Weekly Units', summary.promoUnits, 'units']),
-    toCsvLine(['Incremental Units', summary.incrementalUnits, 'units']),
-    toCsvLine(['Unit Lift %', summary.unitLiftPct.toFixed(2), '%']),
-    toCsvLine(['Baseline Gross Revenue', summary.baselineRevenue.toFixed(2), 'USD']),
-    toCsvLine(['Promo Gross Revenue', summary.promoRevenue.toFixed(2), 'USD']),
-    toCsvLine(['Revenue Delta', summary.revenueDelta.toFixed(2), 'USD']),
-    toCsvLine(['Baseline Gross Profit', summary.baselineGrossProfit.toFixed(2), 'USD']),
-    toCsvLine([
-      'Incremental Gross Profit (Before Spend)',
-      summary.incrementalGrossProfitBeforeSpend.toFixed(2),
-      'USD',
-    ]),
-    toCsvLine([
-      'Promo Gross Profit (After Spend)',
-      summary.promoGrossProfitAfterSpend.toFixed(2),
-      'USD',
-    ]),
-    toCsvLine(['Net Incremental Profit', summary.netIncrementalProfit.toFixed(2), 'USD']),
-    toCsvLine(['Baseline Margin %', summary.baselineMarginPct.toFixed(2), '%']),
-    toCsvLine(['Promo Margin % (Net of Spend)', summary.promoMarginPct.toFixed(2), '%']),
-    toCsvLine(['Markdown Cost', summary.markdownCost.toFixed(2), 'USD (already in gross profit)']),
-    toCsvLine([
-      'Total Promo Cost',
-      summary.totalPromoInvestment.toFixed(2),
-      'USD (markdown + fixed trade spend)',
-    ]),
-    toCsvLine([
-      'ROI on Total Promo Cost %',
-      summary.totalRoiPct === null ? 'N/A' : summary.totalRoiPct.toFixed(2),
-      summary.totalRoiPct === null ? 'No promo cost' : '%',
-    ]),
-    toCsvLine([
-      'ROI on Fixed Spend Only %',
-      summary.roiPct === null ? 'N/A' : summary.roiPct.toFixed(2),
-      summary.roiPct === null ? 'No trade spend entered' : '%',
-    ]),
-    '', // Blank row separates summary block from the SKU table
-
-    // --- Block 2: SKU Breakdown Table ---
-    toCsvLine([
-      'SKU ID',
-      'SKU Name',
-      'Category',
-      'Retailer',
-      'Base Price (USD)',
-      'Applied Discount %',
-      'Planned Discount %',
-      'Promo Price (USD)',
-      'Unit Cost (USD)',
-      'Lift Multiplier',
-      'Unit Lift %',
-      'Baseline Weekly Units',
-      'Promo Units',
-      'Incremental Units',
-      'Baseline Revenue (USD)',
-      'Promo Revenue (USD)',
-      'Revenue Lift (USD)',
-      'Baseline Gross Profit (USD)',
-      'Promo Gross Profit Before Spend (USD)',
-      'Base Margin %',
-      'Promo Margin % Before Spend',
-    ]),
-  ];
-
-  // Row-by-row numeric values (no "$" symbols so Excel treats them as numbers)
-  for (const row of rows) {
-    lines.push(
-      toCsvLine([
-        row.id,
-        row.name,
-        row.category,
-        row.retailer,
-        row.basePrice.toFixed(2),
-        row.appliedDiscountPct,
-        row.promoDiscountPct,
-        row.promoPrice.toFixed(2),
-        row.unitCost.toFixed(2),
-        row.liftMultiplier.toFixed(2),
-        (row.liftPct * 100).toFixed(2),
-        row.baselineWeeklyUnits,
-        row.promoUnits,
-        row.incrementalUnits,
-        row.baselineRevenue.toFixed(2),
-        row.promoRevenue.toFixed(2),
-        row.revenueLift.toFixed(2),
-        row.baselineGrossProfit.toFixed(2),
-        row.promoGrossProfitBeforeSpend.toFixed(2),
-        row.baseMarginPct.toFixed(2),
-        row.promoMarginPctBeforeSpend.toFixed(2),
-      ])
-    );
-  }
-
-  // Footer totals row (matches SkuTable totals before portfolio trade spend)
-  const promoMarginBeforeSpendPct =
-    summary.promoRevenue > 0
-      ? (summary.promoGrossProfitBeforeSpend / summary.promoRevenue) * 100
-      : 0;
-
-  lines.push(
-    toCsvLine([
-      'TOTAL',
-      'Total / Weighted Avg',
-      '',
-      retailerLabel,
-      '',
-      discountPct,
-      '',
-      '',
-      '',
-      '',
-      summary.unitLiftPct.toFixed(2),
-      summary.baselineUnits,
-      summary.promoUnits,
-      summary.incrementalUnits,
-      summary.baselineRevenue.toFixed(2),
-      summary.promoRevenue.toFixed(2),
-      summary.revenueDelta.toFixed(2),
-      summary.baselineGrossProfit.toFixed(2),
-      summary.promoGrossProfitBeforeSpend.toFixed(2),
-      summary.baselineMarginPct.toFixed(2),
-      promoMarginBeforeSpendPct.toFixed(2),
-    ])
-  );
-
-  // Prefix UTF-8 BOM + CRLF line endings for reliable Excel opening on Windows/Mac
-  return `\uFEFF${lines.join('\r\n')}`;
-}
-
-/**
- * Triggers a client-side file download with zero backend calls.
- * Equivalent to writing a temp file locally from the browser.
- */
-export function downloadCsvFile(csvContent: string, filename: string): void {
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.setAttribute('download', filename);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
-/**
- * Builds a clean, date-stamped CSV filename for Excel.
- * Example: CPG Promo Simulator 2026-12-20.csv
- */
-export function buildExportCsvFilename(date: Date = new Date()): string {
-  const year = date.getFullYear();
+/** Local date as YYYY-MM-DD, used in file names and exports */
+export function formatDateStamp(date: Date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
-  const dateStamp = `${year}-${month}-${day}`;
-
-  return `CPG Promo Simulator ${dateStamp}.csv`;
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 /* ---------------------------------------------------------------------------

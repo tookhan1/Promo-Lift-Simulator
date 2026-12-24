@@ -6,8 +6,8 @@
 import { type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 
 const BUTTON_STYLES = {
-  primary: 'bg-ink text-white border-ink hover:bg-ink/90',
-  secondary: 'bg-white text-ink border-steel/60 hover:border-ink hover:bg-rail',
+  primary: 'bg-ink text-page border-ink hover:bg-ink/90',
+  secondary: 'bg-field text-ink border-steel/60 hover:border-ink hover:bg-rail',
 } as const;
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -111,11 +111,11 @@ export function PresetList({ label, options, action }: PresetListProps) {
             aria-pressed={option.isActive}
             onClick={option.onSelect}
             className={`flex w-full min-h-9 items-center justify-between gap-3 rounded-md px-2.5 text-left text-sm transition-colors cursor-pointer ${
-              option.isActive ? 'bg-ink text-white font-semibold' : 'hover:bg-white'
+              option.isActive ? 'bg-ink text-page font-semibold' : 'hover:bg-field'
             }`}
           >
             <span>{option.label}</span>
-            <span className={`tabular-nums ${option.isActive ? 'text-white' : 'text-steel'}`}>
+            <span className={`tabular-nums ${option.isActive ? 'text-page' : 'text-steel'}`}>
               {option.detail}
             </span>
           </button>
@@ -143,7 +143,7 @@ export function RetailerPicker({ retailers, selected, onSelect }: RetailerPicker
           id="retailer-select"
           value={selected}
           onChange={(e) => onSelect(e.target.value)}
-          className="h-10 w-full rounded-md border border-steel/60 bg-white px-3 text-sm cursor-pointer"
+          className="h-10 w-full rounded-md border border-steel/60 bg-field px-3 text-sm cursor-pointer"
         >
           <option value="All">All {retailers.length} retailers</option>
           {retailers.map((retailer) => (
@@ -167,8 +167,8 @@ export function RetailerPicker({ retailers, selected, onSelect }: RetailerPicker
             onClick={() => onSelect(option)}
             className={`min-h-9 max-w-full truncate rounded-md border px-3 text-sm font-medium transition-colors cursor-pointer ${
               selected === option
-                ? 'border-ink bg-ink text-white'
-                : 'border-steel/60 bg-white hover:border-ink'
+                ? 'border-ink bg-ink text-page'
+                : 'border-steel/60 bg-field hover:border-ink'
             }`}
           >
             {option}

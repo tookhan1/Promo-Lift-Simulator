@@ -26,7 +26,8 @@ import {
   REQUIRED_CSV_HEADERS,
   type CsvImportReport,
 } from '../utils/csvIngest.ts';
-import { downloadCsvFile, formatCurrency, formatInteger } from '../utils/promoMath.ts';
+import { downloadCsvFile } from '../utils/exportCsv.ts';
+import { formatCurrency, formatInteger } from '../utils/promoMath.ts';
 
 interface DataImportModalProps {
   isOpen: boolean;
@@ -130,15 +131,15 @@ export function DataImportModal({
     >
       {/* Dimmed backdrop */}
       <div
-        className="fixed inset-0 bg-ink/60"
+        className="fixed inset-0 bg-brand/70"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Modal surface */}
-      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border border-line bg-white  flex flex-col">
+      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border border-line bg-page  flex flex-col">
         {/* Header */}
-        <div className="sticky top-0 z-10 bg-white px-6 py-4 border-b border-line flex items-start justify-between gap-4">
+        <div className="sticky top-0 z-10 bg-page px-6 py-4 border-b border-line flex items-start justify-between gap-4">
           <div>
             <h2
               id="import-csv-title"
@@ -245,7 +246,7 @@ export function DataImportModal({
                   <button
                     type="button"
                     onClick={handleClearUpload}
-                    className="text-ink hover:text-ink underline cursor-pointer shrink-0"
+                    className="text-ink underline cursor-pointer shrink-0"
                   >
                     Clear
                   </button>
@@ -347,7 +348,7 @@ export function DataImportModal({
               <button
                 type="button"
                 onClick={handleDownloadTemplate}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-ink hover:text-ink transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-ink transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Download CSV template</span>
@@ -384,7 +385,7 @@ export function DataImportModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="sticky bottom-0 bg-white px-6 py-4 border-t border-line flex flex-wrap items-center justify-between gap-3">
+        <div className="sticky bottom-0 bg-page px-6 py-4 border-t border-line flex flex-wrap items-center justify-between gap-3">
           <div>
             {isUsingCustomData && (
               <button
@@ -395,7 +396,7 @@ export function DataImportModal({
                   setSelectedFileName('');
                   onClose();
                 }}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-ink hover:text-ink transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-ink transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Restore sample data</span>
@@ -417,7 +418,7 @@ export function DataImportModal({
               onClick={handleConfirmImport}
               className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                 canImport
-                  ? 'bg-ink text-white hover:bg-ink/90 cursor-pointer'
+                  ? 'bg-ink text-page hover:bg-ink/90 cursor-pointer'
                   : 'bg-line text-steel cursor-not-allowed'
               }`}
             >

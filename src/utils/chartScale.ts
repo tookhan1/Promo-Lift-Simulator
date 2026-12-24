@@ -9,3 +9,15 @@ export function getNiceTicks(min: number, max: number, targetCount: number): num
   const last = Math.max(Math.ceil(high / step), first + 1);
   return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
 }
+
+/** Signed dollars for an axis. One style per axis: whole dollars, or $200K once it is large */
+export function formatAxisDollars(value: number, largestOnAxis: number): string {
+  if (value === 0) return '$0';
+  const amount = new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: largestOnAxis >= 100_000 ? 1 : 0,
+    notation: largestOnAxis >= 100_000 ? 'compact' : 'standard',
+  }).format(Math.abs(value));
+  return `${value > 0 ? '+' : '-'}${amount}`;
+}

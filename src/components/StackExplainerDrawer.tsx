@@ -31,7 +31,7 @@ const ARCHITECTURE_LAYERS = [
     role: 'Formula / Calculation Engine',
     analogy: 'Like Excel formula columns or a pure Python helper module.',
     detail:
-      'Contains pure functions (`calculateSkuRow`, `summarizePortfolio`, `groupByRetailer`, and `buildSimulationCsv`) with zero UI code. Easy to audit or reuse in Python/Node.',
+      'Contains pure functions (`calculateSkuRow`, `summarizePortfolio`, and `groupByRetailer`) with zero UI code. Easy to audit or reuse in Python/Node.',
   },
   {
     icon: Database,
@@ -90,15 +90,15 @@ export function StackExplainerDrawer({ isOpen, onClose }: StackExplainerDrawerPr
     >
       {/* Dimmed backdrop */}
       <div
-        className="fixed inset-0 bg-ink/60 transition-opacity"
+        className="fixed inset-0 bg-brand/70 transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Right-hand slide-over panel */}
-      <aside className="relative z-10 w-full max-w-lg bg-white border-l border-line h-full overflow-y-auto flex flex-col ">
+      <aside className="relative z-10 w-full max-w-lg bg-page border-l border-line h-full overflow-y-auto flex flex-col ">
         {/* Drawer header */}
-        <div className="sticky top-0 z-10 bg-white px-6 py-5 border-b border-line flex items-start justify-between gap-4">
+        <div className="sticky top-0 z-10 bg-page px-6 py-5 border-b border-line flex items-start justify-between gap-4">
           <div>
             <h2
               id="stack-explainer-title"

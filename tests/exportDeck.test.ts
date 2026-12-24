@@ -6,12 +6,12 @@ import { buildExecutiveDeck } from '../src/utils/exportDeck.ts';
 import { CONSTRAINT_PRESETS, type SavedScenario } from '../src/utils/optimizer.ts';
 import { calculateSkuRow, groupByRetailer, summarizePortfolio } from '../src/utils/promoMath.ts';
 
-/** Builds the real .pptx in memory and returns the text on each slide */
-async function slideTexts(
+/** Builds the real .pptx in memory and opens it */
+async function openDeck(
   discountPct: number,
   tradeSpend: number,
   savedScenarios: SavedScenario[] = []
-): Promise<string[][]> {
+): Promise<JSZip> {
   const rows = SAMPLE_SKUS.map((sku) => calculateSkuRow(sku, discountPct));
   const deck = buildExecutiveDeck({
     rows,
@@ -26,7 +26,12 @@ async function slideTexts(
     savedScenarios,
     customDataSource: null,
   });
-  const zip = await JSZip.loadAsync((await deck.write({ outputType: 'nodebuffer' })) as Buffer);
+  return JSZip.loadAsync((await deck.write({ outputType: 'nodebuffer' })) as Buffer);
+}
+
+/** The text on each slide */
+async function slideTexts(...run: Parameters<typeof openDeck>): Promise<string[][]> {
+  const zip = await openDeck(...run);
   const count = Object.keys(zip.files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f)).length;
   return Promise.all(
     Array.from({ length: count }, async (_, i) => {
@@ -58,21 +63,21 @@ test('the cover names the active quick scenario, or Custom when none matches', a
 
 test('the optimizer slide shows ROI on total promo cost', async () => {
   const slide = (await slideTexts(15, 3000))[5];
-  assert.ok(slide.includes('+17.8%'));
-  assert.ok(!slide.includes('+141.6%'));
+  assert.ok(slide.includes('+17.6%'));
+  assert.ok(!slide.includes('+141.7%'));
 });
 
 test('the optimizer slide never credits lower trade spend to better discounts', async () => {
   const text = (await slideTexts(15, 6500))[5].join('\n');
-  assert.match(text, /\+\$171 from better discounts/);
-  assert.doesNotMatch(text, /\+\$3,671/);
+  assert.match(text, /\+\$169 from better discounts/);
+  assert.doesNotMatch(text, /\+\$3,669/);
   assert.match(text, /saves \$3,500/);
 });
 
 test('the benchmark slide adds the current run only when it is not a quick scenario', async () => {
   const preset = (await slideTexts(15, 3000))[6];
   assert.ok(!preset.includes('Current Run (Custom)'));
-  ['EDLP Baseline', 'Aggressive Q4', '-$3,316', 'Optimized Mix (Live)', '+$4,247'].forEach((t) =>
+  ['EDLP Baseline', 'Aggressive Q4', '-$3,316', 'Optimized Mix (Live)', '+$4,250'].forEach((t) =>
     assert.ok(preset.includes(t), t)
   );
   assert.ok((await slideTexts(12, 3000))[6].includes('Current Run (Custom)'));
@@ -88,4 +93,14 @@ test('saved scenarios add an eighth slide that names the best run', async () => 
   assert.ok(slides[7].includes('+15.9%'));
   assert.ok(slides[7].includes('N/A'));
   assert.ok(slides[1].includes('2 / 8'));
+});
+
+test('the benchmark chart leaves room between the lowest bar and the names under it', async () => {
+  const zip = await openDeck(15, 3000);
+  const charts = await Promise.all(zip.file(/^ppt\/charts\/chart\d+\.xml$/).map((f) => f.async('string')));
+  const chart = charts.find((xml) => xml.includes('Net Incremental Profit'));
+  assert.ok(chart);
+  const axis = (tag: 'min' | 'max') => Number(chart.match(new RegExp(`<c:${tag} val="([^"]+)"`))?.[1]);
+  const lowestBar = -9103;
+  assert.ok(lowestBar - axis('min') >= (axis('max') - axis('min')) * 0.15, `axis starts at ${axis('min')}`);
 });

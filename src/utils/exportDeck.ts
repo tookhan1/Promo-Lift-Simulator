@@ -27,15 +27,13 @@ import {
   type PlanningSlideContext,
 } from './deckScenarioSlides.ts';
 import { addKpiCards, applyContentChrome, COLORS, FONT } from './deckTheme.ts';
-import {
-  type OptimizationConstraints,
-  runMultiSkuOptimization,
-  type SavedScenario,
-} from './optimizer.ts';
+import { type ReportOptions } from './exportWorkbook.ts';
+import { runMultiSkuOptimization } from './optimizer.ts';
 import {
   buildSkuSensitivityCurve,
   calculateSkuRow,
   formatCurrency,
+  formatDateStamp,
   formatInteger,
   formatPercent,
   formatSignedCurrency,
@@ -44,41 +42,18 @@ import {
   getDiscountThresholds,
   type PortfolioSummary,
   type RetailerComparison,
-  type SkuSimulationRow,
 } from './promoMath.ts';
 
-export interface ExportDeckOptions {
-  /** Filtered SKU rows feeding KPIs and the SKU table */
-  rows: SkuSimulationRow[];
-  /** The same SKUs before the simulation, for the optimizer and scenario slides */
-  filteredSkus: SKU[];
-  /** Portfolio-level KPI summary */
-  summary: PortfolioSummary;
+export interface ExportDeckOptions extends ReportOptions {
   /** All retailers grouped (matches the dashboard bar chart) */
   retailerData: RetailerComparison[];
   /** Selected SKU for Slide 4 Price Elasticity & Margin curve */
   selectedSku: SKU;
-  retailerLabel: string;
-  discountPct: number;
-  tradeSpend: number;
-  /** Limits set on the optimizer tab */
-  constraints: OptimizationConstraints;
-  savedScenarios: SavedScenario[];
-  /** Null when using built-in synthetic sample data */
-  customDataSource: string | null;
-}
-
-/** Local YYYY-MM-DD date stamp matching the CSV export filename convention */
-function getLocalDateStamp(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
 }
 
 /** Short, dated filename matching the CSV exports */
 export function buildExportDeckFilename(date: Date = new Date()): string {
-  return `CPG Promo Simulator Deck ${getLocalDateStamp(date)}.pptx`;
+  return `CPG Promo Simulator Deck ${formatDateStamp(date)}.pptx`;
 }
 
 /** Deterministic executive headline derived directly from the live math */
@@ -124,7 +99,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     customDataSource,
   } = options;
 
-  const dateStamp = getLocalDateStamp();
+  const dateStamp = formatDateStamp();
   const totalSlides = savedScenarios.length > 0 ? 8 : 7;
   const activePreset = SIMULATION_PRESETS.find(
     (preset) => preset.discountPct === discountPct && preset.tradeSpend === tradeSpend
@@ -786,7 +761,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     slide5,
     'SKU-Level Breakdown',
     isTruncated
-      ? `Top ${maxTableRows} of ${rows.length} SKUs by promo revenue (${retailerLabel} · ${discountPct}% discount). Use CSV export for all rows.`
+      ? `Top ${maxTableRows} of ${rows.length} SKUs by promo revenue (${retailerLabel} · ${discountPct}% discount). Use the Excel or CSV export for all rows.`
       : `${rows.length} SKU${rows.length === 1 ? '' : 's'} at ${discountPct}% simulated promo discount. Gross Margin % is before portfolio trade spend.`,
     5,
     totalSlides,
@@ -917,7 +892,7 @@ export function buildExecutiveDeck(options: ExportDeckOptions): PptxGenJS {
     optimization,
   };
   addOptimizerSlide(planning);
-  addBenchmarkSlide(planning, activePreset !== undefined);
+  addBenchmarkSlide(planning);
   if (savedScenarios.length > 0) addSavedScenariosSlide(planning, savedScenarios);
 
   return pptx;

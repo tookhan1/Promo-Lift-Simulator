@@ -278,6 +278,10 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
     return idx === undefined ? '' : (row[idx] ?? '');
   };
 
+  // Our CSV export puts ' before text such as "+Protein Bar", so Excel does not run it
+  const getText = (row: string[], header: string): string =>
+    getCell(row, header).trim().replace(/^'(?=[=+\-@])/, '');
+
   let blankRowsSkipped = 0;
   let numericCellsCleaned = 0;
   let labelsNormalized = 0;
@@ -302,10 +306,10 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
 
     totalRowsRead += 1;
 
-    const id = getCell(rawRow, 'sku_id').trim();
-    const name = getCell(rawRow, 'sku_name').trim().replace(/\s+/g, ' ');
-    const catClean = normalizeLabel(getCell(rawRow, 'category'));
-    const retClean = normalizeRetailer(getCell(rawRow, 'retailer'));
+    const id = getText(rawRow, 'sku_id');
+    const name = getText(rawRow, 'sku_name').replace(/\s+/g, ' ');
+    const catClean = normalizeLabel(getText(rawRow, 'category'));
+    const retClean = normalizeRetailer(getText(rawRow, 'retailer'));
     const retailerLookup = retClean.value.toLowerCase();
     const retailer = retailerSpelling.get(retailerLookup) ?? retClean.value;
 
@@ -447,6 +451,13 @@ export function parseAndCleanSkuCsv(rawCsv: string): CsvImportReport {
   }
 
   const skus = Array.from(loadedByKey.values(), (entry) => entry.sku);
+  const shortCodes = new Set(skus.map((sku) => sku.id).filter((id) => /^\d{11}$/.test(id)));
+  if (shortCodes.size > 0) {
+    const [example] = shortCodes;
+    valueWarnings.push(
+      `${shortCodes.size} SKU ${shortCodes.size === 1 ? 'ID has' : 'IDs have'} 11 digits (such as ${example}). If these should be 12-digit UPCs, Excel dropped the zero at the start. Export the file from its source again, or format that column as Text and fix the codes.`
+    );
+  }
   if (skus.length === 0) {
     fatalErrors.push('No valid SKU rows remained after validation. Fix the flagged rows and try again.');
   }

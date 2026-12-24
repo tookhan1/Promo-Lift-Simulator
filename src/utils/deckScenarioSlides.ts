@@ -6,7 +6,8 @@
  */
 
 import type PptxGenJS from 'pptxgenjs';
-import { SIMULATION_PRESETS, type SKU } from '../data/skus.ts';
+import { type SKU } from '../data/skus.ts';
+import { getNiceTicks } from './chartScale.ts';
 import {
   addKpiCards,
   addTableNote,
@@ -19,18 +20,17 @@ import {
   TABLE_STYLE,
 } from './deckTheme.ts';
 import {
+  buildScenarioBenchmarks,
   type OptimizationConstraints,
   type OptimizationPortfolioResult,
   type SavedScenario,
 } from './optimizer.ts';
 import {
-  calculateSkuRow,
   formatCurrency,
   formatPercent,
   formatSignedCurrency,
   formatSignedInteger,
   formatSignedPercent,
-  summarizePortfolio,
   type PortfolioSummary,
 } from './promoMath.ts';
 
@@ -145,16 +145,8 @@ export function addOptimizerSlide(ctx: PlanningSlideContext): void {
   }
 }
 
-interface BenchmarkRow {
-  label: string;
-  shortLabel: string;
-  discount: string;
-  summary: PortfolioSummary;
-  highlight?: 'current' | 'optimal';
-}
-
-export function addBenchmarkSlide(ctx: PlanningSlideContext, matchesPreset: boolean): void {
-  const { pptx, filteredSkus, discountPct, optimization } = ctx;
+export function addBenchmarkSlide(ctx: PlanningSlideContext): void {
+  const { pptx, filteredSkus, discountPct, optimization, summary } = ctx;
   const slide = pptx.addSlide();
 
   applyContentChrome(
@@ -166,31 +158,25 @@ export function addBenchmarkSlide(ctx: PlanningSlideContext, matchesPreset: bool
     ctx.dateStamp
   );
 
-  const benchmarks: BenchmarkRow[] = SIMULATION_PRESETS.map((preset) => ({
-    label: preset.label,
-    shortLabel: preset.label.replace('Deep Discount ', ''),
-    discount: `${preset.discountPct}%`,
-    summary: summarizePortfolio(
-      filteredSkus.map((sku) => calculateSkuRow(sku, preset.discountPct)),
-      preset.tradeSpend
-    ),
+  const names = {
+    current: { label: 'Current Run (Custom)', shortLabel: 'Current' },
+    optimal: { label: 'Optimized Mix (Live)', shortLabel: 'Optimized Mix' },
+  };
+  const benchmarks = buildScenarioBenchmarks(
+    filteredSkus,
+    { discountPct, summary },
+    optimization
+  ).map((b) => ({
+    ...b,
+    ...(b.kind === 'quick'
+      ? { shortLabel: b.label.replace('Deep Discount ', '') }
+      : names[b.kind]),
+    discount: `${b.kind === 'optimal' ? 'Avg ' : ''}${b.discountPct}%`,
   }));
-  if (!matchesPreset) {
-    benchmarks.push({
-      label: 'Current Run (Custom)',
-      shortLabel: 'Current',
-      discount: `${discountPct}%`,
-      summary: ctx.summary,
-      highlight: 'current',
-    });
-  }
-  benchmarks.push({
-    label: 'Optimized Mix (Live)',
-    shortLabel: 'Optimized Mix',
-    discount: `Avg ${optimization.weightedAvgDiscountPct}%`,
-    summary: optimization.optimizedSummary,
-    highlight: 'optimal',
-  });
+
+  // Room past the longest bars, so their values never touch the scenario names
+  const profits = benchmarks.map((b) => b.summary.netIncrementalProfit);
+  const ticks = getNiceTicks(Math.min(...profits, 0) * 1.25, Math.max(...profits, 0) * 1.25, 5);
 
   slide.addChart(
     pptx.ChartType.bar,
@@ -217,6 +203,9 @@ export function addBenchmarkSlide(ctx: PlanningSlideContext, matchesPreset: bool
       valAxisLabelFontFace: FONT,
       valAxisLabelFontSize: 8,
       valAxisLabelFormatCode: '$#,##0;-$#,##0;$0',
+      valAxisMinVal: ticks[0],
+      valAxisMaxVal: ticks[ticks.length - 1],
+      valAxisMajorUnit: ticks[1] - ticks[0],
       valGridLine: { color: COLORS.border, size: 0.5 },
       catGridLine: { style: 'none' },
       chartArea: { fill: { color: COLORS.surface }, border: { color: COLORS.border, pt: 0.75 } },
@@ -235,11 +224,11 @@ export function addBenchmarkSlide(ctx: PlanningSlideContext, matchesPreset: bool
       8
     ),
     ...benchmarks.map((b, idx) => {
-      const isOptimal = b.highlight === 'optimal';
+      const isOptimal = b.kind === 'optimal';
       const { text, num } = rowCells(idx, isOptimal ? '0C2438' : undefined);
       const s = b.summary;
       return [
-        text(b.label, isOptimal ? COLORS.sky : COLORS.textPrimary, { bold: b.highlight !== undefined }),
+        text(b.label, isOptimal ? COLORS.sky : COLORS.textPrimary, { bold: b.kind !== 'quick' }),
         num(b.discount),
         num(formatCurrency(s.tradeSpend)),
         num(formatSignedInteger(s.incrementalUnits)),

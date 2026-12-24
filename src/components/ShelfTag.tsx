@@ -17,8 +17,8 @@ export function ShelfTag({ row }: { row: SkuSimulationRow }) {
 
   return (
     <div
-      className={`rounded-md border-2 border-ink px-4 pb-3 pt-3.5 transition-colors duration-200 ${
-        isPromo ? 'bg-tag' : 'bg-white'
+      className={`rounded-md border-2 border-tag-ink px-4 pb-3 pt-3.5 text-tag-ink transition-colors duration-200 ${
+        isPromo ? 'bg-tag' : 'bg-paper'
       }`}
     >
       <div className="flex items-start justify-between gap-3 text-[15px] leading-tight font-stretch-87.5%">
@@ -51,7 +51,7 @@ export function ShelfTag({ row }: { row: SkuSimulationRow }) {
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap justify-between gap-x-3 border-t-2 border-ink pt-2 text-[13px] leading-snug">
+      <div className="mt-3 flex flex-wrap justify-between gap-x-3 border-t-2 border-tag-ink pt-2 text-[13px] leading-snug">
         <span>
           {unitProfit >= 0
             ? `${formatCurrency(unitProfit, true)} a unit after cost`

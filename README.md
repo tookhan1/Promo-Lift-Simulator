@@ -11,7 +11,7 @@ Open the simulator directly in your browser—no downloads, coding, or setup nee
 
 `https://cpg-promo-lift-margin-simulator.ai.studio`
 
-From there, you can adjust the **Promo Discount %** and **Trade Spend ($)** sliders, test quick scenarios, inspect each SKU's **Price Elasticity** curve, upload your own CSV file, and export clean Excel-ready CSV reports.
+From there, you can adjust the **Promo Discount %** and **Trade Spend ($)** sliders, test quick scenarios, inspect each SKU's **Price Elasticity** curve, upload your own CSV file, and export an Excel report, a CSV data file, or a PowerPoint deck.
 
 [![CPG Promo Simulator Preview](images/cpg-promo-lift-simulator.png)](https://cpg-promo-lift-margin-simulator.ai.studio)
 
@@ -24,13 +24,15 @@ CPG analysts typically run promo what-if scenarios across static Excel tabs that
 ## Key Features
 
 - **Interactive Promo Modeling:** Adjust **Promo Discount % (0%–40%)** and **Fixed Trade Spend ($)** to recalculate Incremental Units, Gross Revenue, Promo Margin %, Net Incremental Profit, and ROI in real time.
-- **Plain-English Verdict & Draggable Profit Curve:** The page opens with one sentence, such as "15% off earns $4,077 more a week than no promo". The curve below shows net incremental profit at every discount from 0% to 40%, where the promo beats no promo, and the best discount. Drag the handle to try another one.
+- **Plain-English Verdict & Draggable Profit Curve:** The page opens with one sentence, such as "15% off earns $4,081 more a week than no promo". The curve below shows net incremental profit at every discount from 0% to 40%, where the promo beats no promo, and the best discount. Drag the handle to try another one.
 - **Live Shelf Tag:** The selected SKU appears as a shelf price tag that updates with the discount, including the saving, unit profit and break-even discount.
+- **Dark and Light Mode:** Dark is the default. The switch in the header remembers your choice in this browser.
 - **One-Click Scenario Presets:** Instantly switch between **EDLP Baseline**, **Balanced Promo**, **Aggressive Q4**, and **Deep Discount Clearance**.
 - **Retailer Revenue Comparison & Cross-Filtering:** Bar chart comparing Baseline vs. Promo Revenue across accounts; click any retailer to filter the whole page.
 - **Price Elasticity & Margin Curve:** Evaluates any SKU from 0% to 40% discount with live break-even (vs no promo) and zero-margin discount callouts, hover readout, and an interactive **`i`** explainer popover covering elasticity theory, benchmarks, and formulas.
 - **Client CSV Upload & Auto-Cleaning:** Strict-header `.csv` ingestion pipeline (with downloadable template) that strips Excel BOMs, `$`, thousands commas, `%`, trailing `x`, blank rows, and casing inconsistencies. It shows which rows were skipped, replaced, or look suspicious before loading data.
-- **Excel-Ready CSV Export:** Downloads a clean, standardized, date-stamped report (e.g., `CPG Promo Simulator 2026-12-20.csv`) containing both a KPI summary block and raw numeric SKU rows ready for Excel formulas.
+- **Excel Report Export (`.xlsx`):** A formatted workbook with live formulas and tabs for the summary, SKU detail, retailers, discount curve, optimizer, scenarios and notes. Change the discount or trade spend on the Summary tab and the results recalculate. Product codes stay text, so leading zeros survive.
+- **CSV Data Export:** One clean table with one row per SKU and retailer, for PivotTables, Power BI or pandas. Columns add up to the totals on screen, and the file can be imported back into the simulator.
 - **PowerPoint Executive Deck Export (`.pptx`):** Generates a 7-slide widescreen executive deck client-side via `pptxgenjs`: cover, KPI cards with profit bridge and takeaways, editable retailer and elasticity charts, SKU breakdown, optimizer results, and a side-by-side comparison of the quick scenarios. Saved scenarios add an eighth slide.
 - **Multi-SKU Optimization Solver & Scenario Comparison:** Dedicated **Optimizer & Scenarios** tab that solves for the profit-maximizing discount % per SKU under configurable Margin Floor %, Max Discount Cap %, and Trade Spend Budget Cap constraints (with one-click presets), compares Uniform vs. Optimized results, and saves multiple runs locally for side-by-side comparison and CSV export.
 - **Search, Filter & Sort Table:** Client-side SKU search, dynamic category dropdown, clickable column sorting, and live filtered totals.
@@ -39,7 +41,7 @@ CPG analysts typically run promo what-if scenarios across static Excel tabs that
 ## Tech Stack
 
 - **Frontend:** React 19, TypeScript, Tailwind CSS v4, Vite, Lucide Icons
-- **Data & Exports:** Pure TypeScript formula engine, RFC 4180 CSV parser/cleaner, `pptxgenjs` (`.pptx` export), custom responsive SVG charts
+- **Data & Exports:** Pure TypeScript formula engine, RFC 4180 CSV parser/cleaner, `pptxgenjs` (`.pptx` export), `jszip` (`.xlsx` export), custom responsive SVG charts
 - **Backend Pattern (Optional):** Node.js / Express example route (`GET /api/skus` in `server.ts`) illustrating where live SQL/ERP data connects
 
 ---
@@ -69,7 +71,7 @@ Your file must include these **8 required column headers** (column order does no
 - Replaces a row only when both `sku_id` and `retailer` repeat, keeps the latest one, and lists each replacement.
 - Skips invalid rows with exact Excel row numbers, including decimal commas (`6,49`) and codes Excel has shortened (`1.23457E+11`).
 - Stops on an unclosed quotation mark or a semicolon/tab-separated file instead of losing rows.
-- Loads but flags suspicious values, such as unit cost at or above base price, or a lift multiplier above 10.
+- Loads but flags suspicious values, such as unit cost at or above base price, a lift multiplier above 10, or an 11-digit code that may have lost its leading zero in Excel.
 
 All uploaded files stay inside your browser tab—nothing is uploaded to an external server or database.
 
@@ -125,17 +127,21 @@ To run or customize a local copy on your computer, you only need **Node.js (LTS)
 ├── server.ts                              # Optional Node.js / Express API route example (/api/skus)
 └── src/
     ├── App.tsx                            # State orchestration, inputs rail, verdict, profit bridge & layout
-    ├── index.css                          # Theme colors, font and slider styles
+    ├── index.css                          # Colors of dark and light mode, font and slider styles
     ├── data/skus.ts                       # TypeScript SKU schema, synthetic dataset & scenario presets
     ├── utils/
-    │   ├── promoMath.ts                   # Pure formulas, aggregations, profit curve, verdict & CSV export
-    │   ├── chartScale.ts                  # Round axis numbers for the charts
+    │   ├── promoMath.ts                   # Pure formulas, aggregations, profit curve & verdict
+    │   ├── chartScale.ts                  # Round axis numbers and labels for the charts
     │   ├── csvIngest.ts                   # Strict-header CSV parser, validator, cleaner & template builder
+    │   ├── exportCsv.ts                   # CSV exports: SKU data and saved scenarios
+    │   ├── exportWorkbook.ts              # Excel report: tabs, columns and formulas
+    │   ├── xlsx.ts                        # Small Excel file writer used by the report
     │   ├── exportDeck.ts                  # Client-side PowerPoint (.pptx) deck: slides 1 to 5
     │   ├── deckScenarioSlides.ts          # Deck slides 6 to 8: optimizer, benchmarks, saved scenarios
     │   ├── deckTheme.ts                   # Deck colors, header, footer, KPI cards and table cells
-    │   └── optimizer.ts                   # Constrained Multi-SKU optimization solver & scenario CSV export
+    │   └── optimizer.ts                   # Constrained Multi-SKU optimization solver & scenario benchmarks
     ├── hooks/useElementWidth.ts           # Lets charts draw at real size on any screen
+    ├── hooks/useTheme.ts                  # Dark or light mode, saved in the browser
     └── components/
         ├── ui.tsx                         # Shared buttons, sliders, presets & comparison table
         ├── ShelfTag.tsx                   # Live shelf price tag for the selected SKU

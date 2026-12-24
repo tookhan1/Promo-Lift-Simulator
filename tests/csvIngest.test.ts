@@ -107,3 +107,15 @@ test('the built-in template loads with no warnings', () => {
   assert.equal(r.skus.length, 3);
   assert.deepEqual([r.fatalErrors, r.rowWarnings, r.valueWarnings, r.replacedRows], [[], [], [], []]);
 });
+
+test('codes that may have lost a leading zero in Excel are flagged once, not per row', () => {
+  const r = load(
+    '12345678901,Chips,Snacks,Walmart,4.00,2.00,100,2.0,15',
+    '12345678902,Dip,Snacks,Walmart,4.00,2.00,100,2.0,15',
+    '012345678903,Salsa,Snacks,Walmart,4.00,2.00,100,2.0,15'
+  );
+  assert.equal(r.skus.length, 3);
+  assert.equal(r.valueWarnings.length, 1);
+  assert.match(r.valueWarnings[0], /^2 SKU IDs have 11 digits \(such as 12345678901\)\./);
+  assert.match(r.valueWarnings[0], /Excel dropped the zero at the start/);
+});

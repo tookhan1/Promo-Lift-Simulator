@@ -11,17 +11,17 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import { BookmarkPlus, Check, Download, Trash2 } from 'lucide-react';
 import { skuRowKey, type SKU } from '../data/skus.ts';
+import { buildScenariosCsv, downloadCsvFile } from '../utils/exportCsv.ts';
 import {
-  buildScenariosCsv,
   CONSTRAINT_PRESETS,
   runMultiSkuOptimization,
-  type BindingConstraint,
+  SET_BY_LABELS,
   type OptimizationConstraints,
   type SavedScenario,
 } from '../utils/optimizer.ts';
 import {
-  downloadCsvFile,
   formatCurrency,
+  formatDateStamp,
   formatPercent,
   formatSignedCurrency,
   formatSignedInteger,
@@ -29,15 +29,6 @@ import {
   formatSignedPercent,
 } from '../utils/promoMath.ts';
 import { Button, CompareTable, PresetList, RangeField, SectionHeading } from './ui.tsx';
-
-/** Plain words for why the optimizer stopped at a discount */
-const SET_BY_LABELS: Record<BindingConstraint, string> = {
-  'Profit Peak': 'Its own best',
-  'Margin Floor': 'Margin limit',
-  'Discount Cap': 'Discount limit',
-  'Hold EDLP (0%)': 'No discount helps',
-  'Below Floor @ 0%': 'Under margin limit already',
-};
 
 interface ScenarioPlannerTabProps {
   skus: SKU[];
@@ -93,11 +84,6 @@ export function ScenarioPlannerTab({
     window.setTimeout(() => setSavedNotice(null), 1800);
   };
 
-  const todayStamp = () => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
-
   const handleSaveCurrentRun = () => {
     const trimmed = scenarioName.trim();
     const name =
@@ -105,7 +91,7 @@ export function ScenarioPlannerTab({
     onSaveScenario({
       id: `sc-${Date.now()}`,
       name,
-      createdAt: todayStamp(),
+      createdAt: formatDateStamp(),
       mode: 'Uniform',
       retailerLabel,
       discountLabel: `${currentDiscountPct}%`,
@@ -128,7 +114,7 @@ export function ScenarioPlannerTab({
     onSaveScenario({
       id: `opt-${Date.now()}`,
       name,
-      createdAt: todayStamp(),
+      createdAt: formatDateStamp(),
       mode: 'Optimized Mix',
       retailerLabel,
       discountLabel: `Mix (avg ${weightedAvgDiscountPct}%)`,
@@ -149,7 +135,7 @@ export function ScenarioPlannerTab({
     const liveCurrent: SavedScenario = {
       id: 'live-current',
       name: 'Current Simulator (Live)',
-      createdAt: todayStamp(),
+      createdAt: formatDateStamp(),
       mode: 'Uniform',
       retailerLabel,
       discountLabel: `${currentDiscountPct}%`,
@@ -166,7 +152,7 @@ export function ScenarioPlannerTab({
     const liveOptimized: SavedScenario = {
       id: 'live-optimized',
       name: `Optimized Mix (Live · ${constraints.marginFloorPct}% floor)`,
-      createdAt: todayStamp(),
+      createdAt: formatDateStamp(),
       mode: 'Optimized Mix',
       retailerLabel,
       discountLabel: `Mix (avg ${weightedAvgDiscountPct}%)`,
@@ -181,10 +167,7 @@ export function ScenarioPlannerTab({
       totalRoiPct: optimizedSummary.totalRoiPct,
     };
     const allRows = [liveCurrent, liveOptimized, ...savedScenarios];
-    downloadCsvFile(
-      buildScenariosCsv(allRows),
-      `CPG Promo Scenarios ${todayStamp()}.csv`,
-    );
+    downloadCsvFile(buildScenariosCsv(allRows), `CPG Promo Scenarios ${formatDateStamp()}.csv`);
   };
 
   // Identify highest Net Profit among saved scenarios (for subtle "Best Profit" note)
@@ -283,7 +266,7 @@ export function ScenarioPlannerTab({
       <main className="min-w-0 px-5 pb-16 pt-7 lg:px-12 lg:pt-10">
         <div className="mx-auto max-w-[1080px] space-y-14">
           <section aria-label="Result">
-            <h2 className="max-w-[24ch] text-[clamp(2rem,4vw,3.25rem)] font-extrabold leading-[1.04] [word-spacing:0.06em] font-stretch-75% [text-wrap:balance]">
+            <h2 className="max-w-[24ch] text-[clamp(2rem,4vw,3rem)] font-extrabold leading-[1.04] [word-spacing:0.06em] font-stretch-75% [text-wrap:balance]">
               {verdict}
             </h2>
             <p className="mt-4 max-w-[62ch] text-lg leading-snug text-steel">
@@ -391,7 +374,7 @@ export function ScenarioPlannerTab({
               Gross profit before trade spend, at your {currentDiscountPct}% and at the mix
               discount.
             </SectionHeading>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full border-collapse text-[15px]">
                 <thead className="border-b-2 border-ink">
                   <tr>
@@ -486,7 +469,7 @@ export function ScenarioPlannerTab({
                     }}
                     placeholder="Name (optional)"
                     aria-label="Scenario name"
-                    className="h-10 w-48 rounded-md border border-steel/60 bg-white px-3 text-sm placeholder:text-steel"
+                    className="h-10 w-48 rounded-md border border-steel/60 bg-field px-3 text-sm placeholder:text-steel"
                   />
                   <Button onClick={handleSaveCurrentRun}>
                     {savedNotice === 'Saved current run' ? (
@@ -512,7 +495,7 @@ export function ScenarioPlannerTab({
                 compare.
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <table className="w-full border-collapse text-[15px]">
                   <thead className="border-b-2 border-ink">
                     <tr>
@@ -537,7 +520,9 @@ export function ScenarioPlannerTab({
                           <div className="mt-0.5 text-[13px] text-steel">
                             {sc.retailerLabel}, {sc.createdAt}
                             {sc.id === bestProfitId && (
-                              <span className="font-semibold text-gain">, best profit</span>
+                              <>
+                                , <span className="font-semibold text-gain">best profit</span>
+                              </>
                             )}
                           </div>
                         </td>

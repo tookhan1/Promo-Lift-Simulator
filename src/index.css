@@ -1,34 +1,73 @@
 @import "tailwindcss";
 
 /*
-  Theme tokens (like the "Colors" and "Fonts" set in an Excel workbook theme).
+  Theme (like the "Colors" and "Fonts" set in an Excel workbook theme).
   The look comes from the grocery shelf:
   - tag yellow marks ONE thing only: the promo you are testing (the shelf tag,
     slider handles, the point on a chart, the selected row)
-  - ink green is text, buttons and promo results; grey-green is "no promo"
+  - ink is text, buttons and promo results; grey-green is "no promo"
   - gain / loss are only for better / worse than no promo, always with a sign or word
+
+  Dark mode is the default. Light mode replaces the same list below, so a new palette
+  only means changing these two lists. tests/theme.test.ts checks that both lists match
+  and that text stays readable.
 */
 @theme {
   --font-sans: "Archivo", ui-sans-serif, system-ui, sans-serif;
 
-  --color-ink: #12382f;
-  --color-steel: #52686a;
-  --color-line: #cfdad7;
-  --color-rail: #e8eeec;
-  --color-baseline: #a3b5b2;
+  --color-page: #0d1f1a;
+  --color-rail: #132b24;
+  --color-field: #1b382f; /* buttons, inputs and dropdowns */
+  --color-line: #2f4d43;
+  --color-ink: #eef5f2;
+  --color-steel: #a6bdb5;
+  --color-baseline: #5f8176;
+  --color-brand: #07130f; /* header */
+  --color-brand-ink: #ffffff;
   --color-tag: #ffd21a;
-  --color-tag-wash: #fff5c7;
-  --color-gain: #0b7a4b;
-  --color-loss: #c2201b;
-  --color-caution: #8a4b00;
+  --color-tag-ink: #12382f; /* text and edges on yellow or paper */
+  --color-tag-wash: #38391a;
+  --color-paper: #ffffff; /* the everyday shelf tag */
+  --color-gain: #5fd39a;
+  --color-loss: #ff9486;
+  --color-caution: #f5b84d;
+  --color-gain-wash: #5fd39a40;
+  --color-loss-wash: #ff4d5055;
 }
 
 :root {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
   color-scheme: light;
+
+  --color-page: #ffffff;
+  --color-rail: #e8eeec;
+  --color-field: #ffffff;
+  --color-line: #cfdad7;
+  --color-ink: #12382f;
+  --color-steel: #52686a;
+  --color-baseline: #a3b5b2;
+  --color-brand: #12382f;
+  --color-brand-ink: #ffffff;
+  --color-tag: #ffd21a;
+  --color-tag-ink: #12382f;
+  --color-tag-wash: #fff5c7;
+  --color-paper: #ffffff;
+  --color-gain: #0b7a4b;
+  --color-loss: #c2201b;
+  --color-caution: #8a4b00;
+  --color-gain-wash: #0b7a4b33;
+  --color-loss-wash: #c2201b1a;
 }
 
 html {
   scroll-padding-top: 5rem;
+}
+
+.switching-theme * {
+  transition: none !important;
 }
 
 /* One visible keyboard focus style everywhere */
@@ -83,7 +122,7 @@ header :focus-visible {
   margin-top: -11px;
   border-radius: 4px;
   background: var(--color-tag);
-  border: 2px solid var(--color-ink);
+  border: 2px solid var(--color-tag-ink);
 }
 
 .range::-moz-range-thumb {
@@ -92,7 +131,7 @@ header :focus-visible {
   height: 28px;
   border-radius: 4px;
   background: var(--color-tag);
-  border: 2px solid var(--color-ink);
+  border: 2px solid var(--color-tag-ink);
 }
 
 @media (prefers-reduced-motion: reduce) {

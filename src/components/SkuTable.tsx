@@ -194,7 +194,7 @@ export function SkuTable({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search SKUs"
                 aria-label="Search SKUs"
-                className="h-10 w-full rounded-md border border-steel/60 bg-white pl-9 pr-8 text-sm placeholder:text-steel"
+                className="h-10 w-full rounded-md border border-steel/60 bg-field pl-9 pr-8 text-sm placeholder:text-steel"
               />
               {searchQuery.length > 0 && (
                 <button
@@ -213,7 +213,7 @@ export function SkuTable({
               value={activeCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
               aria-label="Filter SKUs by category"
-              className="h-10 rounded-md border border-steel/60 bg-white px-3 text-sm cursor-pointer"
+              className="h-10 rounded-md border border-steel/60 bg-field px-3 text-sm cursor-pointer"
             >
               <option value="All">All categories</option>
               {categories.map((category) => (
@@ -240,7 +240,7 @@ export function SkuTable({
       </SectionHeading>
 
       {/* Horizontal scroll wrapper as fallback only on narrow phones */}
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full border-collapse text-[15px]">
           <thead className="border-b-2 border-ink">
             <tr>

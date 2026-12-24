@@ -168,7 +168,7 @@ export function MarginSensitivityChart({
               {showInfo && (
                 <div
                   role="tooltip"
-                  className="absolute right-0 top-full z-20 mt-2 w-[min(24rem,calc(100vw-2.5rem))] space-y-2.5 rounded-md border-2 border-ink bg-white p-4 text-sm leading-snug sm:left-0 sm:right-auto"
+                  className="absolute right-0 top-full z-20 mt-2 w-[min(24rem,calc(100vw-2.5rem))] space-y-2.5 rounded-md border-2 border-ink bg-field p-4 text-sm leading-snug sm:left-0 sm:right-auto"
                 >
                   <div className="font-bold">How price elasticity works</div>
                   <p>
@@ -192,8 +192,8 @@ export function MarginSensitivityChart({
                   <p>
                     <strong>Break-even vs no promo</strong> is the deepest discount that still earns
                     as much gross profit as running no promo, before fixed trade spend:{' '}
-                    <span>Margin % − 1 ÷ Elasticity</span>. It comes well before the dashed
-                    zero-margin line, where price only covers unit cost.
+                    <span>Margin % − 1 ÷ Elasticity</span>. It comes well before the zero-margin
+                    point, where price only covers unit cost.
                   </p>
                 </div>
               )}
@@ -209,7 +209,7 @@ export function MarginSensitivityChart({
               id="elasticity-sku-select"
               value={skuRowKey(activeSku)}
               onChange={(e) => onSelectSkuKey(e.target.value)}
-              className="h-10 w-full rounded-md border border-steel/60 bg-white px-3 text-sm font-medium cursor-pointer sm:max-w-80"
+              className="h-10 w-full rounded-md border border-steel/60 bg-field px-3 text-sm font-medium cursor-pointer sm:max-w-80"
             >
               {skus.map((sku) => (
                 <option key={skuRowKey(sku)} value={skuRowKey(sku)}>
@@ -311,7 +311,7 @@ export function MarginSensitivityChart({
                 y={margin.top}
                 width={margin.left + plotWidth - breakEvenX}
                 height={plotHeight}
-                className="fill-loss/8"
+                className="fill-loss-wash"
               />
               <line
                 x1={breakEvenX}
@@ -327,7 +327,7 @@ export function MarginSensitivityChart({
                 y={plotBottom - 10}
                 textAnchor={(breakEvenDiscountPct ?? 0) > 20 ? 'end' : 'start'}
                 className="fill-steel text-[13px]"
-                style={{ paintOrder: 'stroke', stroke: 'white', strokeWidth: 4 }}
+                style={{ paintOrder: 'stroke', stroke: 'var(--color-page)', strokeWidth: 4 }}
               >
                 Break-even {breakEvenDiscountPct?.toFixed(1)}%
               </text>
@@ -352,7 +352,13 @@ export function MarginSensitivityChart({
             className="stroke-ink"
             strokeWidth={1.5}
           />
-          <circle cx={activeX} cy={activeY} r={7} className="fill-tag stroke-ink" strokeWidth={2} />
+          <circle
+            cx={activeX}
+            cy={activeY}
+            r={7}
+            className="fill-tag stroke-tag-ink"
+            strokeWidth={2}
+          />
           <text
             x={activeX + (activeDiscountPct > 26 ? -8 : 8)}
             y={margin.top - 14}
@@ -376,7 +382,7 @@ export function MarginSensitivityChart({
                 cx={xForDiscount(inspectedPoint.discountPct)}
                 cy={yForMargin(inspectedPoint.marginPct)}
                 r={isShowingPinned ? 6 : 4.5}
-                className="fill-ink stroke-white"
+                className="fill-ink stroke-page"
                 strokeWidth={2}
               />
             </g>

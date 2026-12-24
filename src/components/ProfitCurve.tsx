@@ -13,7 +13,7 @@ import {
   formatCurrency,
   formatSignedCurrency,
 } from '../utils/promoMath.ts';
-import { getNiceTicks } from '../utils/chartScale.ts';
+import { formatAxisDollars, getNiceTicks } from '../utils/chartScale.ts';
 import { Button, SectionHeading } from './ui.tsx';
 
 const MAX_DISCOUNT = 40;
@@ -153,13 +153,13 @@ export function ProfitCurve({ skus, tradeSpend, discountPct, onChangeDiscount }:
                 textAnchor="end"
                 className="fill-steel text-[13px] tabular-nums"
               >
-                {tick === 0 ? '$0' : formatSignedCurrency(tick)}
+                {formatAxisDollars(tick, Math.max(yMax, -yMin))}
               </text>
             </g>
           ))}
 
-          <path d={area} className="fill-gain/20" clipPath="url(#profit-above)" />
-          <path d={area} className="fill-loss/10" clipPath="url(#profit-below)" />
+          <path d={area} className="fill-gain-wash" clipPath="url(#profit-above)" />
+          <path d={area} className="fill-loss-wash" clipPath="url(#profit-below)" />
 
           {/* The line that matters: earning exactly what no promo would */}
           <line
@@ -176,7 +176,7 @@ export function ProfitCurve({ skus, tradeSpend, discountPct, onChangeDiscount }:
             y={y(0) - 7}
             textAnchor="end"
             className="fill-steel text-[13px]"
-            style={{ paintOrder: 'stroke', stroke: 'white', strokeWidth: 4 }}
+            style={{ paintOrder: 'stroke', stroke: 'var(--color-page)', strokeWidth: 4 }}
           >
             {width < 560 ? 'No promo' : 'Same as no promo'}
           </text>
@@ -223,7 +223,7 @@ export function ProfitCurve({ skus, tradeSpend, discountPct, onChangeDiscount }:
                 cx={x(hovered.discountPct)}
                 cy={y(hovered.netIncrementalProfit)}
                 r={4}
-                className="fill-ink stroke-white"
+                className="fill-ink stroke-page"
                 strokeWidth={2}
               />
             </g>
@@ -245,7 +245,7 @@ export function ProfitCurve({ skus, tradeSpend, discountPct, onChangeDiscount }:
               width={20}
               height={28}
               rx={4}
-              className="fill-tag stroke-ink"
+              className="fill-tag stroke-tag-ink"
               strokeWidth={2}
             />
             <text
@@ -261,7 +261,7 @@ export function ProfitCurve({ skus, tradeSpend, discountPct, onChangeDiscount }:
 
         {hovered && (
           <div
-            className="pointer-events-none absolute -translate-x-1/2 rounded bg-ink px-2 py-1 text-[13px] text-white whitespace-nowrap"
+            className="pointer-events-none absolute -translate-x-1/2 rounded bg-ink px-2 py-1 text-[13px] text-page whitespace-nowrap"
             style={{
               left: Math.min(width - 70, Math.max(70, x(hovered.discountPct))),
               top: Math.max(MARGIN.top, y(hovered.netIncrementalProfit) - 42),

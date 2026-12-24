@@ -15,6 +15,14 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <!-- Dark is the default. A saved choice of light is applied here, before the first paint -->
+    <script>
+      try {
+        if (localStorage.getItem('promo-simulator-theme') === 'light') {
+          document.documentElement.dataset.theme = 'light';
+        }
+      } catch {}
+    </script>
     <!-- Archivo has a width axis: narrow and heavy for prices, normal for text -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,7 +31,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-white text-ink antialiased selection:bg-tag">
+  <body class="bg-page text-ink antialiased selection:bg-tag selection:text-tag-ink">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
